@@ -19,7 +19,7 @@ class DiskRepository(private val context: Context) {
         namingStyle = prefs.getString("namingStyle", "clean_title") ?: "clean_title",
         geminiCustomPrompt = prefs.getString(
             "geminiCustomPrompt",
-            "Prioritaskan folder utama, abaikan folder sistem seperti $RECYCLE.BIN."
+            "Prioritaskan folder utama, abaikan folder sistem seperti \$RECYCLE.BIN."
         ) ?: ""
     )
 
