@@ -1,0 +1,259 @@
+package com.zulhanpedia.hardiskquu.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zulhanpedia.hardiskquu.BuildConfig
+import com.zulhanpedia.hardiskquu.data.*
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun ScanTab(
+    disks: List<HardDisk>,
+    settings: AppSettings,
+    defaultTargetId: String,
+    onOpenSettings: () -> Unit,
+    onNotify: (String, Boolean) -> Unit,
+    onSaveResult: (String, ScanResult, Uri?, Uri?) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var shotUri by remember { mutableStateOf<Uri?>(null) }
+    var driveUri by remember { mutableStateOf<Uri?>(null) }
+    var targetId by remember { mutableStateOf(defaultTargetId) }
+    var loading by remember { mutableStateOf(false) }
+    var scanResult by remember { mutableStateOf<ScanResult?>(null) }
+
+    val pickShot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { shotUri = it }
+    val pickDrive = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { driveUri = it }
+    val hasKey = settings.geminiApiKey.isNotBlank() || BuildConfig.GEMINI_API_KEY.isNotBlank()
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+    ) {
+        Text("Scan Foto & Screenshot AI", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Slate900)
+        Text("Unggah screenshot daftar folder dan foto hardisk, Gemini AI otomatis membaca nama foldernya.", fontSize = 13.sp, color = Slate500)
+
+        if (!hasKey) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFFFEF3C7))
+                    .border(1.dp, Color(0xFFFCD34D), RoundedCornerShape(10.dp))
+                    .padding(12.dp)
+            ) {
+                Text("Gemini API Key belum diatur.", fontSize = 12.sp, color = Color(0xFF92400E), modifier = Modifier.weight(1f))
+                TextButton(onClick = onOpenSettings) {
+                    Text("Isi Key", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
+                .padding(14.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                MediaCard("1. Screenshot Folder", shotUri?.toString() ?: "", false, { pickShot.launch("image/*") }, Modifier.weight(1f))
+                MediaCard("2. Foto Hardisk", driveUri?.toString() ?: "", true, { pickDrive.launch("image/*") }, Modifier.weight(1f))
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Text("Masukkan ke Sheet:", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Slate700)
+            Spacer(Modifier.height(6.dp))
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = targetId == "NEW", onClick = { targetId = "NEW" }, label = { Text("+ Sheet Baru", fontSize = 12.sp) })
+                disks.forEach { d ->
+                    FilterChip(selected = targetId == d.id, onClick = { targetId = d.id }, label = { Text(d.name, fontSize = 12.sp) })
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Button(
+                enabled = !loading && (shotUri != null || driveUri != null),
+                onClick = {
+                    loading = true
+                    scope.launch {
+                        val res = GeminiScannerService.scanImages(context, shotUri, driveUri, settings)
+                        loading = false
+                        res.onSuccess {
+                            scanResult = it
+                            onNotify("${it.folders.size} folder berhasil dibaca dari gambar.", false)
+                        }.onFailure {
+                            onNotify(it.message ?: "Gagal memindai screenshot.", true)
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (loading) "Membaca Screenshot..." else "Analisa dengan Gemini AI", fontSize = 14.sp)
+            }
+            if (loading) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Emerald600)
+            }
+        }
+
+        scanResult?.let { result ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White)
+                    .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth().padding(14.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Hasil Pembacaan (${result.folders.size} folder)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+                        if (result.summary.isNotBlank()) Text(result.summary, fontSize = 12.sp, color = Slate500)
+                    }
+                    Button(
+                        onClick = { onSaveResult(targetId, result, shotUri, driveUri) },
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Slate900)
+                    ) { Text("Simpan", fontSize = 12.sp) }
+                }
+                HorizontalDivider(color = BorderColor)
+                result.folders.forEachIndexed { idx, f ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().background(if (idx % 2 == 1) RowAlt else Color.White).padding(horizontal = 14.dp, vertical = 9.dp)
+                    ) {
+                        Icon(Icons.Outlined.Folder, contentDescription = null, tint = Emerald600, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(f.name, fontSize = 13.sp, color = Slate900, modifier = Modifier.weight(1f))
+                        Text(f.category, fontSize = 11.sp, color = Slate500)
+                    }
+                    HorizontalDivider(color = BorderColor)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SpreadsheetSettingsTab(
+    disks: List<HardDisk>,
+    settings: AppSettings,
+    onSaveSettings: (AppSettings) -> Unit,
+    onSyncSheets: () -> Unit
+) {
+    var apiKey by remember { mutableStateOf(settings.geminiApiKey) }
+    var showKey by remember { mutableStateOf(false) }
+    var sheetName by remember { mutableStateOf(settings.spreadsheetName) }
+    var sheetId by remember { mutableStateOf(settings.spreadsheetId) }
+    var webhook by remember { mutableStateOf(settings.webhookUrl) }
+    var prefix by remember { mutableStateOf(settings.sheetNamePrefix) }
+    var prompt by remember { mutableStateOf(settings.geminiCustomPrompt) }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+    ) {
+        Text("Pengaturan Spreadsheet & AI", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Slate900)
+        Text("Simpan Gemini API Key di sini untuk pembacaan screenshot otomatis, dan atur URL Google Sheets Anda.", fontSize = 13.sp, color = Slate500)
+
+        Button(
+            onClick = onSyncSheets,
+            shape = RoundedCornerShape(8.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Kirim ${disks.size} Sheet ke Google Sheets")
+        }
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
+                .padding(14.dp)
+        ) {
+            Text("Kunci Gemini AI", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = { apiKey = it },
+                label = { Text("Gemini API Key") },
+                placeholder = { Text("Tempel key dari aistudio.google.com") },
+                singleLine = true,
+                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showKey = !showKey }) {
+                        Icon(if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, contentDescription = "Tampilkan/Sembunyikan")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text("Tersimpan lokal di perangkat ini.", fontSize = 11.sp, color = Slate500)
+
+            HorizontalDivider(color = BorderColor, modifier = Modifier.padding(vertical = 4.dp))
+            Text("Koneksi Google Sheets", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+            OutlinedTextField(sheetName, { sheetName = it }, label = { Text("Nama Database") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(sheetId, { sheetId = it }, label = { Text("Google Sheet ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(webhook, { webhook = it }, label = { Text("URL Web App Apps Script") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(prefix, { prefix = it }, label = { Text("Awalan Nama Sheet") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(prompt, { prompt = it }, label = { Text("Aturan Gemini Penamaan Folder") }, maxLines = 3, modifier = Modifier.fillMaxWidth())
+
+            Button(
+                onClick = {
+                    onSaveSettings(
+                        settings.copy(
+                            geminiApiKey = apiKey.trim(),
+                            spreadsheetName = sheetName.trim(),
+                            spreadsheetId = sheetId.trim(),
+                            webhookUrl = webhook.trim(),
+                            sheetNamePrefix = prefix.trim(),
+                            geminiCustomPrompt = prompt.trim()
+                        )
+                    )
+                },
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Slate900),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Simpan Pengaturan")
+            }
+        }
+    }
+}

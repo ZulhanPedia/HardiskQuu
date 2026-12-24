@@ -66,7 +66,7 @@ object GeminiScannerService {
         runCatching {
             val apiKey = settings.geminiApiKey.trim().ifBlank { BuildConfig.GEMINI_API_KEY.trim() }
             require(apiKey.isNotBlank()) {
-                "Gemini API Key belum diisi. Buka Pengaturan (ikon roda gigi) lalu masukkan API Key Anda."
+                "Gemini API Key belum diisi. Buka tab Spreadsheet lalu masukkan API Key Anda."
             }
             require(screenshotUri != null || drivePhotoUri != null) {
                 "Pilih minimal satu screenshot isi folder atau foto hardisk."

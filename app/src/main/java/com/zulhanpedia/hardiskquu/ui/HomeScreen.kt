@@ -6,10 +6,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -20,11 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.documentfile.provider.DocumentFile
 import coil.compose.AsyncImage
 import com.zulhanpedia.hardiskquu.data.*
 import kotlinx.coroutines.launch
@@ -33,22 +34,41 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-@OptIn(ExperimentalMaterial3Api::class)
+internal val CanvasBg = Color(0xFFF6F8F9)
+internal val Slate900 = Color(0xFF0F172A)
+internal val Slate700 = Color(0xFF334155)
+internal val Slate500 = Color(0xFF64748B)
+internal val Slate400 = Color(0xFF94A3B8)
+internal val BorderColor = Color(0xFFE2E8F0)
+internal val RowAlt = Color(0xFFF8FAFC)
+internal val Emerald600 = Color(0xFF059669)
+internal val Emerald700 = Color(0xFF047857)
+
+private enum class AppTab(val label: String) {
+    CATALOG("Katalog"),
+    SCAN("Scan AI"),
+    SPREADSHEET("Spreadsheet")
+}
+
 @Composable
 fun HomeScreen(repository: DiskRepository) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
+    var currentTab by remember { mutableStateOf(AppTab.CATALOG) }
     var disks by remember { mutableStateOf(repository.loadDisks()) }
     var settings by remember { mutableStateOf(repository.loadSettings()) }
-    var selectedDiskId by remember { mutableStateOf(disks.firstOrNull()?.id ?: "") }
+    var activeSheetId by remember { mutableStateOf(disks.firstOrNull()?.id ?: "ALL") }
     var searchQuery by remember { mutableStateOf("") }
-    var showScanDialog by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
     var showAddDisk by remember { mutableStateOf(false) }
+    var editingDisk by remember { mutableStateOf<HardDisk?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var isErrorMessage by remember { mutableStateOf(false) }
 
-    val activeDisk = disks.find { it.id == selectedDiskId } ?: disks.firstOrNull()
+    val activeDisk = disks.find { it.id == activeSheetId }
+
+    fun notify(msg: String, error: Boolean = false) {
+        statusMessage = msg
+        isErrorMessage = error
+    }
 
     fun persist(next: List<HardDisk>) {
         disks = next
@@ -58,400 +78,558 @@ fun HomeScreen(repository: DiskRepository) {
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null && activeDisk != null) {
             persist(disks.map { if (it.id == activeDisk.id) it.copy(drivePhotoUri = uri.toString()) else it })
+            notify("Foto hardisk diperbarui.")
         }
     }
 
     val screenshotPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null && activeDisk != null) {
             persist(disks.map { if (it.id == activeDisk.id) it.copy(screenshotUri = uri.toString()) else it })
-        }
-    }
-
-    // Direct folder read via Storage Access Framework (Android 10+)
-    val folderTreePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri: Uri? ->
-        if (treeUri != null && activeDisk != null) {
-            val doc = DocumentFile.fromTreeUri(context, treeUri)
-            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-            val readFolders = doc?.listFiles()
-                ?.filter { it.isDirectory && !it.name.isNullOrBlank() }
-                ?.map {
-                    FolderEntry(
-                        id = "f-${UUID.randomUUID()}",
-                        name = it.name!!,
-                        rawName = it.name!!,
-                        category = "Lainnya",
-                        addedVia = "direct_read",
-                        addedAt = today
-                    )
-                }.orEmpty()
-
-            if (readFolders.isNotEmpty()) {
-                persist(
-                    disks.map { d ->
-                        if (d.id == activeDisk.id) {
-                            d.copy(folders = d.folders + readFolders, updatedAt = today)
-                        } else d
-                    }
-                )
-                statusMessage = "${readFolders.size} folder berhasil dibaca langsung dari penyimpanan."
-            }
+            notify("Screenshot isi folder diperbarui.")
         }
     }
 
     Scaffold(
+        containerColor = CanvasBg,
         topBar = {
-            TopAppBar(
-                title = { Text("HardiskQuu", fontWeight = FontWeight.Bold) },
-                actions = {
-                    IconButton(onClick = {
-                        scope.launch {
-                            val res = SheetsSyncService.syncAllDisks(disks, settings)
-                            statusMessage = res.getOrElse { it.message ?: "Gagal sync." }
+            Surface(color = Color.White, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.statusBarsPadding()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)).background(Slate900)
+                            ) {
+                                Icon(Icons.Outlined.Folder, contentDescription = null, tint = Emerald600, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Text("HardiskQuu", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Slate900)
                         }
-                    }) { Icon(Icons.Outlined.CloudUpload, contentDescription = "Sync Sheets") }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Outlined.Settings, contentDescription = "Pengaturan")
+                        Button(
+                            onClick = { editingDisk = null; showAddDisk = true },
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Slate900, contentColor = Color.White),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Hardisk", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    HorizontalDivider(color = BorderColor, thickness = 1.dp)
+                }
+            }
+        },
+        bottomBar = {
+            Surface(color = Color.White) {
+                Column(modifier = Modifier.navigationBarsPadding()) {
+                    HorizontalDivider(color = BorderColor, thickness = 1.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(58.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AppTab.entries.forEach { tab ->
+                            val selected = currentTab == tab
+                            val icon = when (tab) {
+                                AppTab.CATALOG -> Icons.Outlined.Storage
+                                AppTab.SCAN -> Icons.Outlined.DocumentScanner
+                                AppTab.SPREADSHEET -> Icons.Outlined.TableChart
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.weight(1f).fillMaxHeight().clickable { currentTab = tab }
+                            ) {
+                                Icon(icon, contentDescription = tab.label, tint = if (selected) Emerald600 else Slate500, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.height(2.dp))
+                                Text(tab.label, fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = if (selected) Emerald700 else Slate500)
+                            }
+                        }
                     }
                 }
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showScanDialog = true },
-                containerColor = Color(0xFF059669),
-                contentColor = Color.White,
-                icon = { Icon(Icons.Outlined.DocumentScanner, contentDescription = null) },
-                text = { Text("Scan AI") }
-            )
+            }
         }
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp)
-        ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Cari folder di semua hardisk...") },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(Modifier.height(12.dp))
-
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             statusMessage?.let { msg ->
-                Text(
-                    text = msg,
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
+                Surface(color = if (isErrorMessage) Color(0xFFFEF2F2) else Color(0xFFECFDF5), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text(msg, fontSize = 12.sp, color = if (isErrorMessage) Color(0xFFB91C1C) else Emerald700, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { statusMessage = null }, modifier = Modifier.size(24.dp)) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Tutup", modifier = Modifier.size(14.dp), tint = Slate500)
+                        }
+                    }
+                }
             }
 
-            if (searchQuery.isNotBlank()) {
-                val q = searchQuery.trim().lowercase()
-                val matches = disks.flatMap { d ->
-                    d.folders.filter {
-                        it.name.lowercase().contains(q) ||
-                            it.itemNote.lowercase().contains(q) ||
-                            d.name.lowercase().contains(q)
-                    }.map { f -> d to f }
-                }
-                Text(
-                    "${matches.size} hasil ditemukan",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 4.dp)
+            when (currentTab) {
+                AppTab.CATALOG -> CatalogTab(
+                    disks = disks,
+                    activeSheetId = activeSheetId,
+                    activeDisk = activeDisk,
+                    searchQuery = searchQuery,
+                    onSearchChange = { searchQuery = it },
+                    onSelectSheet = { activeSheetId = it },
+                    onAddDisk = { editingDisk = null; showAddDisk = true },
+                    onEditDisk = { d -> editingDisk = d; showAddDisk = true },
+                    onDeleteDisk = { id ->
+                        val next = disks.filterNot { it.id == id }
+                        persist(next)
+                        activeSheetId = next.firstOrNull()?.id ?: "ALL"
+                        notify("Sheet hardisk dihapus.")
+                    },
+                    onOpenScan = { currentTab = AppTab.SCAN },
+                    onPickPhoto = { photoPicker.launch("image/*") },
+                    onPickScreenshot = { screenshotPicker.launch("image/*") },
+                    onAddFolder = { diskId, folderName, sizeText ->
+                        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        val entry = FolderEntry(id = "f-${UUID.randomUUID()}", name = folderName.trim(), rawName = folderName.trim(), category = "Lainnya", sizeText = sizeText.trim(), addedVia = "manual", addedAt = today)
+                        persist(disks.map { if (it.id == diskId) it.copy(folders = it.folders + entry, updatedAt = today) else it })
+                    },
+                    onDeleteFolder = { diskId, folderId ->
+                        persist(disks.map { if (it.id == diskId) it.copy(folders = it.folders.filterNot { f -> f.id == folderId }) else it })
+                    }
                 )
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(matches) { (disk, folder) ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.White,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))
-                                .clickable {
-                                    selectedDiskId = disk.id
-                                    searchQuery = ""
-                                }
-                                .padding(14.dp)
-                        ) {
-                            Column {
-                                Text(folder.name, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "${disk.name} · ${folder.category}",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Separate Sheet Tabs per Hardisk
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(disks) { disk ->
-                        val active = disk.id == activeDisk?.id
-                        FilterChip(
-                            selected = active,
-                            onClick = { selectedDiskId = disk.id },
-                            label = { Text(disk.sheetName.ifBlank { disk.name }) }
-                        )
-                    }
-                    item {
-                        AssistChip(
-                            onClick = { showAddDisk = true },
-                            label = { Text("+ Hardisk") }
-                        )
-                    }
-                }
 
-                Spacer(Modifier.height(12.dp))
-
-                if (activeDisk == null) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .padding(24.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.Storage,
-                            contentDescription = null,
-                            tint = Color(0xFF94A3B8),
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text("Belum ada hardisk", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Tambahkan hardisk pertama untuk mulai mencatat daftar folder dan foto.",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Button(onClick = { showAddDisk = true }) {
-                            Text("+ Tambah Hardisk")
-                        }
-                    }
-                } else {
-                activeDisk.let { disk ->
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 88.dp)
-                    ) {
-                        item {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.White)
-                                    .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(14.dp))
-                                    .padding(16.dp)
-                            ) {
-                                Text(disk.name, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                Text(
-                                    listOf(disk.brand, disk.capacity, disk.physicalLocation)
-                                        .filter { it.isNotBlank() }
-                                        .joinToString(" · "),
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    MediaSlot(
-                                        label = "Foto Hardisk",
-                                        uri = disk.drivePhotoUri,
-                                        onClick = { photoPicker.launch("image/*") },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MediaSlot(
-                                        label = "Screenshot Isi",
-                                        uri = disk.screenshotUri,
-                                        onClick = { screenshotPicker.launch("image/*") },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Spacer(Modifier.height(10.dp))
-                                OutlinedButton(
-                                    onClick = { folderTreePicker.launch(null) },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Outlined.FolderOpen, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Baca Folder Langsung (OTG/SAF)")
-                                }
-                            }
-                        }
-
-                        item {
-                            Text(
-                                "Daftar Folder (${disk.folders.size})",
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(top = 6.dp)
-                            )
-                        }
-
-                        items(disk.folders, key = { it.id }) { folder ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color.White,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(folder.name, fontWeight = FontWeight.Medium)
-                                        Text(
-                                            listOf(folder.category, folder.sizeText)
-                                                .filter { it.isNotBlank() }
-                                                .joinToString(" · "),
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    IconButton(onClick = {
-                                        persist(disks.map {
-                                            if (it.id == disk.id) it.copy(folders = it.folders.filterNot { f -> f.id == folder.id }) else it
-                                        })
-                                    }) {
-                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                }
-            }
-        }
-    }
-
-    if (showScanDialog) {
-        ScanDialog(
-            settings = settings,
-            onDismiss = { showScanDialog = false },
-            onOpenSettings = {
-                showScanDialog = false
-                showSettings = true
-            },
-            onScanned = { res, shotUri, driveUri ->
-                val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                if (activeDisk == null) {
-                    val newId = "hdd-${UUID.randomUUID()}"
-                    val newName = res.detectedDriveName.ifBlank { "Hardisk-${disks.size + 1}" }
-                    val newDisk = HardDisk(
-                        id = newId,
-                        name = newName,
-                        sheetName = newName.replace(Regex("[^A-Za-z0-9_]"), "_").take(28),
-                        brand = res.detectedBrand,
-                        capacity = res.detectedCapacity,
-                        screenshotUri = shotUri?.toString() ?: "",
-                        drivePhotoUri = driveUri?.toString() ?: "",
-                        folders = res.folders,
-                        updatedAt = today
-                    )
-                    persist(disks + newDisk)
-                    selectedDiskId = newId
-                    statusMessage = "Sheet baru '$newName' dibuat dengan ${res.folders.size} folder dari Gemini AI."
-                } else {
-                    persist(disks.map {
-                        if (it.id == activeDisk.id) {
-                            it.copy(
-                                brand = it.brand.ifBlank { res.detectedBrand },
-                                capacity = it.capacity.ifBlank { res.detectedCapacity },
-                                screenshotUri = shotUri?.toString() ?: it.screenshotUri,
-                                drivePhotoUri = driveUri?.toString() ?: it.drivePhotoUri,
-                                folders = it.folders + res.folders,
+                AppTab.SCAN -> ScanTab(
+                    disks = disks,
+                    settings = settings,
+                    defaultTargetId = if (activeSheetId != "ALL") activeSheetId else (disks.firstOrNull()?.id ?: "NEW"),
+                    onOpenSettings = { currentTab = AppTab.SPREADSHEET },
+                    onNotify = { m, e -> notify(m, e) },
+                    onSaveResult = { targetId, res, shotUri, driveUri ->
+                        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        if (targetId == "NEW" || disks.isEmpty()) {
+                            val newId = "hdd-${UUID.randomUUID()}"
+                            val newName = res.detectedDriveName.ifBlank { "Hardisk-${disks.size + 1}" }
+                            val created = HardDisk(
+                                id = newId,
+                                name = newName,
+                                sheetName = newName.replace(Regex("[^A-Za-z0-9_]"), "_").take(28),
+                                brand = res.detectedBrand,
+                                capacity = res.detectedCapacity,
+                                screenshotUri = shotUri?.toString() ?: "",
+                                drivePhotoUri = driveUri?.toString() ?: "",
+                                folders = res.folders,
                                 updatedAt = today
                             )
-                        } else it
-                    })
-                    statusMessage = "${res.folders.size} folder ditambahkan dari Gemini AI."
-                }
-                showScanDialog = false
-            }
-        )
-    }
+                            persist(disks + created)
+                            activeSheetId = newId
+                            notify("Sheet '$newName' dibuat dengan ${res.folders.size} folder.")
+                        } else {
+                            persist(disks.map {
+                                if (it.id == targetId) it.copy(
+                                    brand = it.brand.ifBlank { res.detectedBrand },
+                                    capacity = it.capacity.ifBlank { res.detectedCapacity },
+                                    screenshotUri = shotUri?.toString() ?: it.screenshotUri,
+                                    drivePhotoUri = driveUri?.toString() ?: it.drivePhotoUri,
+                                    folders = it.folders + res.folders,
+                                    updatedAt = today
+                                ) else it
+                            })
+                            activeSheetId = targetId
+                            notify("${res.folders.size} folder ditambahkan ke sheet.")
+                        }
+                        currentTab = AppTab.CATALOG
+                    }
+                )
 
-    if (showSettings) {
-        SettingsDialog(
-            initial = settings,
-            onDismiss = { showSettings = false },
-            onSave = { next ->
-                settings = next
-                repository.saveSettings(next)
-                showSettings = false
-                statusMessage = "Pengaturan disimpan."
+                AppTab.SPREADSHEET -> SpreadsheetSettingsTab(
+                    disks = disks,
+                    settings = settings,
+                    onSaveSettings = { next ->
+                        settings = next
+                        repository.saveSettings(next)
+                        notify("Pengaturan Spreadsheet & Gemini AI disimpan.")
+                    },
+                    onSyncSheets = {
+                        scope.launch {
+                            val res = SheetsSyncService.syncAllDisks(disks, settings)
+                            res.onSuccess { notify(it, false) }
+                                .onFailure { notify(it.message ?: "Gagal sync ke Google Sheets.", true) }
+                        }
+                    }
+                )
             }
-        )
+        }
     }
 
     if (showAddDisk) {
-        var newName by remember { mutableStateOf("") }
-        var newCap by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showAddDisk = false },
-            title = { Text("Tambah Hardisk Baru") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(newName, { newName = it }, label = { Text("Nama Hardisk") }, singleLine = true)
-                    OutlinedTextField(newCap, { newCap = it }, label = { Text("Kapasitas (mis. 2 TB)") }, singleLine = true)
+        AddEditDiskDialog(
+            editing = editingDisk,
+            onDismiss = { showAddDisk = false },
+            onSave = { name, sheetName, brand, capacity, location ->
+                val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                val cleanSheet = sheetName.ifBlank { name.replace(Regex("[^A-Za-z0-9_]"), "_").take(28) }
+                if (editingDisk == null) {
+                    val id = "hdd-${UUID.randomUUID()}"
+                    persist(disks + HardDisk(id = id, name = name, sheetName = cleanSheet, brand = brand, capacity = capacity, physicalLocation = location, updatedAt = today))
+                    activeSheetId = id
+                    notify("Sheet '$name' dibuat.")
+                } else {
+                    persist(disks.map {
+                        if (it.id == editingDisk!!.id) it.copy(name = name, sheetName = cleanSheet, brand = brand, capacity = capacity, physicalLocation = location, updatedAt = today) else it
+                    })
+                    notify("Info hardisk diperbarui.")
                 }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    if (newName.isNotBlank()) {
-                        val id = "hdd-${UUID.randomUUID()}"
-                        val created = HardDisk(
-                            id = id,
-                            name = newName.trim(),
-                            sheetName = newName.trim().replace(Regex("[^A-Za-z0-9_]"), "_").take(28),
-                            capacity = newCap.trim(),
-                            updatedAt = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                        )
-                        persist(disks + created)
-                        selectedDiskId = id
-                        showAddDisk = false
-                    }
-                }) { Text("Simpan") }
-            },
-            dismissButton = { TextButton(onClick = { showAddDisk = false }) { Text("Batal") } }
+                showAddDisk = false
+            }
         )
     }
 }
 
 @Composable
-private fun MediaSlot(label: String, uri: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .height(92.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFFF1F5F9))
-            .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
+private fun AddEditDiskDialog(
+    editing: HardDisk?,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, String, String) -> Unit
+) {
+    var name by remember { mutableStateOf(editing?.name ?: "") }
+    var sheetName by remember { mutableStateOf(editing?.sheetName ?: "") }
+    var brand by remember { mutableStateOf(editing?.brand ?: "") }
+    var capacity by remember { mutableStateOf(editing?.capacity ?: "") }
+    var location by remember { mutableStateOf(editing?.physicalLocation ?: "") }
+
+    AlertDialog(
+        containerColor = Color.White,
+        onDismissRequest = onDismiss,
+        title = { Text(if (editing == null) "Tambah Sheet Hardisk" else "Edit Info Hardisk", fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Nama Hardisk *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(sheetName, { sheetName = it }, label = { Text("Nama Tab Sheet") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(brand, { brand = it }, label = { Text("Merek") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(capacity, { capacity = it }, label = { Text("Kapasitas") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(location, { location = it }, label = { Text("Lokasi Fisik") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(
+                colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
+                onClick = { if (name.isNotBlank()) onSave(name.trim(), sheetName.trim(), brand.trim(), capacity.trim(), location.trim()) }
+            ) { Text("Simpan") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+    )
+}
+
+@Composable
+internal fun MediaCard(title: String, uri: String, isPhoto: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(title, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Slate700)
+        Spacer(Modifier.height(6.dp))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(104.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(RowAlt)
+                .border(1.dp, BorderColor, RoundedCornerShape(8.dp))
+                .clickable { onClick() }
+        ) {
+            if (uri.isNotBlank()) {
+                AsyncImage(model = uri, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(if (isPhoto) Icons.Outlined.CameraAlt else Icons.Outlined.Image, contentDescription = null, tint = Slate400, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Text("Ketuk unggah", fontSize = 11.sp, color = Slate500)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetTabButton(label: String, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .background(if (selected) Color.White else Color.Transparent, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
             .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 9.dp)
     ) {
-        if (uri.isNotBlank()) {
-            AsyncImage(model = uri, contentDescription = label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Text(label, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = if (selected) Slate900 else Slate500, maxLines = 1)
+        Spacer(Modifier.height(4.dp))
+        Box(modifier = Modifier.width(if (selected) 36.dp else 0.dp).height(2.dp).background(if (selected) Emerald600 else Color.Transparent))
+    }
+}
+
+@Composable
+private fun CatalogTab(
+    disks: List<HardDisk>,
+    activeSheetId: String,
+    activeDisk: HardDisk?,
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    onSelectSheet: (String) -> Unit,
+    onAddDisk: () -> Unit,
+    onEditDisk: (HardDisk) -> Unit,
+    onDeleteDisk: (String) -> Unit,
+    onOpenScan: () -> Unit,
+    onPickPhoto: () -> Unit,
+    onPickScreenshot: () -> Unit,
+    onAddFolder: (String, String, String) -> Unit,
+    onDeleteFolder: (String, String) -> Unit
+) {
+    var quickFolder by remember { mutableStateOf("") }
+    var quickSize by remember { mutableStateOf("") }
+    val totalFolders = disks.sumOf { it.folders.size }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                placeholder = { Text("Cari folder, proyek, atau hardisk...", fontSize = 14.sp, color = Slate400) },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = Slate400, modifier = Modifier.size(18.dp)) },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { onSearchChange("") }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Hapus", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.White, unfocusedContainerColor = Color.White, focusedBorderColor = Emerald600, unfocusedBorderColor = BorderColor),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            Text("${disks.size} hardisk · $totalFolders folder tercatat", fontSize = 12.sp, color = Slate500)
+        }
+
+        if (searchQuery.isNotBlank()) {
+            val q = searchQuery.trim().lowercase()
+            val matches = disks.flatMap { d ->
+                val diskMatch = d.name.lowercase().contains(q) || d.brand.lowercase().contains(q)
+                d.folders.filter { diskMatch || it.name.lowercase().contains(q) || it.category.lowercase().contains(q) }.map { f -> d to f }
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, BorderColor, RoundedCornerShape(12.dp))
+            ) {
+                Text("Hasil Pencarian (${matches.size})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Slate900, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+                HorizontalDivider(color = BorderColor)
+                if (matches.isEmpty()) {
+                    Text("Tidak ada folder yang cocok.", fontSize = 13.sp, color = Slate500, modifier = Modifier.padding(20.dp))
+                } else {
+                    LazyColumn {
+                        items(matches) { (disk, folder) ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth().clickable { onSelectSheet(disk.id); onSearchChange("") }.padding(horizontal = 14.dp, vertical = 11.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Outlined.Folder, contentDescription = null, tint = Emerald600, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Column {
+                                        Text(folder.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Slate900)
+                                        Text(listOf(folder.category, folder.sizeText).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 11.sp, color = Slate500)
+                                    }
+                                }
+                                Text(disk.name, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Emerald700)
+                            }
+                            HorizontalDivider(color = RowAlt)
+                        }
+                    }
+                }
+            }
         } else {
-            Text(label, fontSize = 12.sp, color = Color(0xFF475569))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                SheetTabButton("Ringkasan", activeSheetId == "ALL") { onSelectSheet("ALL") }
+                disks.forEach { d -> SheetTabButton("${d.name} (${d.folders.size})", activeSheetId == d.id) { onSelectSheet(d.id) } }
+                TextButton(onClick = onAddDisk, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(15.dp), tint = Slate500)
+                    Spacer(Modifier.width(2.dp))
+                    Text("Sheet", fontSize = 12.sp, color = Slate500)
+                }
+            }
+            HorizontalDivider(color = BorderColor, thickness = 1.dp)
+
+            if (activeSheetId == "ALL" || activeDisk == null) {
+                SummarySheetList(disks, onSelectSheet, onAddDisk, onOpenScan)
+            } else {
+                ActiveDiskSheetBody(
+                    activeDisk = activeDisk,
+                    quickFolder = quickFolder,
+                    quickSize = quickSize,
+                    onQuickFolderChange = { quickFolder = it },
+                    onQuickSizeChange = { quickSize = it },
+                    onAddFolder = {
+                        onAddFolder(activeDisk.id, quickFolder, quickSize)
+                        quickFolder = ""
+                        quickSize = ""
+                    },
+                    onDeleteFolder = { fid -> onDeleteFolder(activeDisk.id, fid) },
+                    onEditDisk = { onEditDisk(activeDisk) },
+                    onDeleteDisk = { onDeleteDisk(activeDisk.id) },
+                    onPickPhoto = onPickPhoto,
+                    onPickScreenshot = onPickScreenshot,
+                    onOpenScan = onOpenScan
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummarySheetList(
+    disks: List<HardDisk>,
+    onSelectSheet: (String) -> Unit,
+    onAddDisk: () -> Unit,
+    onOpenScan: () -> Unit
+) {
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, BorderColor, RoundedCornerShape(12.dp))) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Text("Ringkasan Semua Hardisk", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Slate900)
+                    Text("${disks.size} sheet", fontSize = 12.sp, color = Slate500)
+                }
+                HorizontalDivider(color = BorderColor)
+                if (disks.isEmpty()) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp)) {
+                        Icon(Icons.Outlined.Storage, contentDescription = null, tint = Color(0xFFCBD5E1), modifier = Modifier.size(44.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Text("Belum ada hardisk tercatat", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+                        Spacer(Modifier.height(4.dp))
+                        Text("Tambahkan sheet hardisk baru atau langsung scan screenshot daftar folder dengan Gemini AI.", fontSize = 12.sp, color = Slate500)
+                        Spacer(Modifier.height(16.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = onAddDisk, colors = ButtonDefaults.buttonColors(containerColor = Slate900), shape = RoundedCornerShape(8.dp)) { Text("+ Hardisk", fontSize = 13.sp) }
+                            Button(onClick = onOpenScan, colors = ButtonDefaults.buttonColors(containerColor = Emerald600), shape = RoundedCornerShape(8.dp)) { Text("Scan AI", fontSize = 13.sp) }
+                        }
+                    }
+                } else {
+                    Row(modifier = Modifier.fillMaxWidth().background(RowAlt).padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        Text("Hardisk", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Slate500, modifier = Modifier.weight(1f))
+                        Text("Kapasitas", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Slate500, modifier = Modifier.width(68.dp))
+                        Text("Folder", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Slate500, modifier = Modifier.width(46.dp))
+                    }
+                    HorizontalDivider(color = BorderColor)
+                    disks.forEachIndexed { idx, d ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().background(if (idx % 2 == 1) RowAlt else Color.White).clickable { onSelectSheet(d.id) }.padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                if (d.drivePhotoUri.isNotBlank()) {
+                                    AsyncImage(model = d.drivePhotoUri, contentDescription = d.name, contentScale = ContentScale.Crop, modifier = Modifier.size(36.dp, 28.dp).clip(RoundedCornerShape(5.dp)).border(1.dp, BorderColor, RoundedCornerShape(5.dp)))
+                                } else {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(36.dp, 28.dp).clip(RoundedCornerShape(5.dp)).background(RowAlt).border(1.dp, BorderColor, RoundedCornerShape(5.dp))) {
+                                        Icon(Icons.Outlined.Storage, contentDescription = null, tint = Slate400, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(d.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Slate900, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(d.brand.ifBlank { d.sheetName }, fontSize = 11.sp, color = Slate500, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Text(d.capacity.ifBlank { "—" }, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = Slate700, modifier = Modifier.width(68.dp))
+                            Text("${d.folders.size}", fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = Emerald700, modifier = Modifier.width(46.dp))
+                        }
+                        HorizontalDivider(color = BorderColor)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveDiskSheetBody(
+    activeDisk: HardDisk,
+    quickFolder: String,
+    quickSize: String,
+    onQuickFolderChange: (String) -> Unit,
+    onQuickSizeChange: (String) -> Unit,
+    onAddFolder: () -> Unit,
+    onDeleteFolder: (String) -> Unit,
+    onEditDisk: () -> Unit,
+    onDeleteDisk: () -> Unit,
+    onPickPhoto: () -> Unit,
+    onPickScreenshot: () -> Unit,
+    onOpenScan: () -> Unit
+) {
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, BorderColor, RoundedCornerShape(12.dp)).padding(14.dp)) {
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(activeDisk.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Slate900)
+                        Text(listOf("Sheet: ${activeDisk.sheetName}", activeDisk.brand, activeDisk.capacity, activeDisk.physicalLocation).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = Slate500)
+                    }
+                    Row {
+                        IconButton(onClick = onEditDisk, modifier = Modifier.size(34.dp)) { Icon(Icons.Outlined.Edit, contentDescription = "Edit", tint = Slate500, modifier = Modifier.size(18.dp)) }
+                        IconButton(onClick = onDeleteDisk, modifier = Modifier.size(34.dp)) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus", tint = Slate500, modifier = Modifier.size(18.dp)) }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    MediaCard("Foto Hardisk", activeDisk.drivePhotoUri, true, onPickPhoto, Modifier.weight(1f))
+                    MediaCard("Screenshot Isi", activeDisk.screenshotUri, false, onPickScreenshot, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                Button(onClick = onOpenScan, shape = RoundedCornerShape(8.dp), colors = ButtonDefaults.buttonColors(containerColor = Emerald600, contentColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Scan Screenshot dengan Gemini AI", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        item {
+            Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, BorderColor, RoundedCornerShape(12.dp))) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp)) {
+                    Text("Daftar Folder Terbaca", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+                    Text("${activeDisk.folders.size} item", fontSize = 12.sp, color = Slate500)
+                }
+                HorizontalDivider(color = BorderColor)
+                Row(modifier = Modifier.fillMaxWidth().background(RowAlt).padding(horizontal = 14.dp, vertical = 7.dp)) {
+                    Text("Nama", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Slate500, modifier = Modifier.weight(1f))
+                    Text("Ukuran", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Slate500, modifier = Modifier.width(64.dp))
+                    Spacer(Modifier.width(28.dp))
+                }
+                HorizontalDivider(color = BorderColor)
+                if (activeDisk.folders.isEmpty()) {
+                    Text("Belum ada folder. Gunakan Scan AI di atas atau tambah manual di bawah.", fontSize = 12.sp, color = Slate500, modifier = Modifier.padding(18.dp))
+                } else {
+                    activeDisk.folders.forEachIndexed { idx, folder ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().background(if (idx % 2 == 1) RowAlt else Color.White).padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)) {
+                            Icon(Icons.Outlined.Folder, contentDescription = null, tint = Color(0xFF0EA5E9), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(folder.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Slate900, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(folder.category.ifBlank { "Lainnya" }, fontSize = 11.sp, color = Slate500)
+                            }
+                            Text(folder.sizeText.ifBlank { "—" }, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = Slate700, modifier = Modifier.width(64.dp))
+                            IconButton(onClick = { onDeleteFolder(folder.id) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus", tint = Slate400, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        HorizontalDivider(color = BorderColor)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().background(RowAlt).padding(10.dp)) {
+                    OutlinedTextField(quickFolder, onQuickFolderChange, placeholder = { Text("Tambah folder...", fontSize = 12.sp) }, singleLine = true, colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.White, unfocusedContainerColor = Color.White, unfocusedBorderColor = BorderColor), modifier = Modifier.weight(1f))
+                    OutlinedTextField(quickSize, onQuickSizeChange, placeholder = { Text("GB", fontSize = 12.sp) }, singleLine = true, colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.White, unfocusedContainerColor = Color.White, unfocusedBorderColor = BorderColor), modifier = Modifier.width(72.dp))
+                    Button(enabled = quickFolder.isNotBlank(), onClick = onAddFolder, shape = RoundedCornerShape(8.dp), colors = ButtonDefaults.buttonColors(containerColor = Slate900), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(48.dp)) { Text("+", fontSize = 16.sp) }
+                }
+            }
         }
     }
 }
