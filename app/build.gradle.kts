@@ -25,7 +25,7 @@ android {
         versionName = "1.0.0"
 
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
-        buildConfigField("String", "DEFAULT_WEBHOOK_URL", "\"\"")
+        buildConfigField("String", "DEFAULT_WEBHOOK_URL", "\"https://script.google.com/macros/s/AKfycbwxyYRLXgekX340dC80m0CWW-HE2cG99dI68fUI-xIPrvCKwJhZ4HySK-7dyw2KYsJo9w/exec\"")
         buildConfigField("String", "DEFAULT_SPREADSHEET_NAME", "\"HardiskQuu_Database\"")
         vectorDrawables { useSupportLibrary = true }
     }
