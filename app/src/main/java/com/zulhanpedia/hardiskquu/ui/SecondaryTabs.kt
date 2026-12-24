@@ -26,7 +26,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zulhanpedia.hardiskquu.BuildConfig
 import com.zulhanpedia.hardiskquu.data.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 internal fun ScanTab(
@@ -247,34 +251,59 @@ internal fun ScanTab(
 internal fun SpreadsheetSettingsTab(
     disks: List<HardDisk>,
     settings: AppSettings,
+    isSyncing: Boolean,
     onSaveSettings: (AppSettings) -> Unit,
     onSyncSheets: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     var apiKey by remember { mutableStateOf(settings.geminiApiKey) }
     var geminiModel by remember { mutableStateOf(settings.geminiModel) }
+    var autoSync by remember { mutableStateOf(settings.autoSyncSheets) }
     var showKey by remember { mutableStateOf(false) }
     var sheetName by remember { mutableStateOf(settings.spreadsheetName) }
     var sheetId by remember { mutableStateOf(settings.spreadsheetId) }
     var webhook by remember { mutableStateOf(settings.webhookUrl) }
     var prefix by remember { mutableStateOf(settings.sheetNamePrefix) }
     var prompt by remember { mutableStateOf(settings.geminiCustomPrompt) }
+    var justSaved by remember { mutableStateOf(false) }
+    var lastSavedTime by remember { mutableStateOf<String?>(null) }
+
+    val hasUnsavedChanges =
+        apiKey.trim() != settings.geminiApiKey.trim() ||
+            geminiModel != settings.geminiModel ||
+            autoSync != settings.autoSyncSheets ||
+            sheetName.trim() != settings.spreadsheetName.trim() ||
+            sheetId.trim() != settings.spreadsheetId.trim() ||
+            webhook.trim() != settings.webhookUrl.trim() ||
+            prefix.trim() != settings.sheetNamePrefix.trim() ||
+            prompt.trim() != settings.geminiCustomPrompt.trim()
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp)
     ) {
         Text("Pengaturan Spreadsheet & AI", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Slate900)
-        Text("Simpan Gemini API Key di sini untuk pembacaan screenshot otomatis, dan atur URL Google Sheets Anda.", fontSize = 13.sp, color = Slate500)
+        Text("Simpan Gemini API Key dan atur URL Google Sheets Anda.", fontSize = 13.sp, color = Slate500)
 
         Button(
+            enabled = !isSyncing,
             onClick = onSyncSheets,
             shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Kirim ${disks.size} Sheet ke Google Sheets")
+            if (isSyncing) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                Spacer(Modifier.width(8.dp))
+                Text("Mengirim ke Google Sheets...")
+            } else {
+                Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Kirim ${disks.size} Sheet ke Google Sheets")
+            }
         }
 
         Column(
@@ -318,18 +347,44 @@ internal fun SpreadsheetSettingsTab(
 
             HorizontalDivider(color = BorderColor, modifier = Modifier.padding(vertical = 4.dp))
             Text("Koneksi Google Sheets", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (autoSync) Color(0xFFECFDF5) else RowAlt)
+                    .border(1.dp, if (autoSync) Color(0xFFA7F3D0) else BorderColor, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Auto-kirim ke Google Sheets", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+                    Text(
+                        if (autoSync) "Aktif: setiap tambah/ubah/hapus langsung dikirim." else "Nonaktif: kirim manual lewat tombol hijau di atas.",
+                        fontSize = 11.sp,
+                        color = if (autoSync) Emerald700 else Slate500
+                    )
+                }
+                Switch(
+                    checked = autoSync,
+                    onCheckedChange = { autoSync = it },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Emerald600)
+                )
+            }
             OutlinedTextField(sheetName, { sheetName = it }, label = { Text("Nama Database") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(sheetId, { sheetId = it }, label = { Text("Google Sheet ID (opsional, ID saja)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(webhook, { webhook = it }, label = { Text("URL Web App Apps Script") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(prefix, { prefix = it }, label = { Text("Awalan Nama Sheet") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(prompt, { prompt = it }, label = { Text("Aturan Gemini Penamaan Folder") }, maxLines = 3, modifier = Modifier.fillMaxWidth())
 
+            Spacer(Modifier.height(4.dp))
             Button(
                 onClick = {
                     onSaveSettings(
                         settings.copy(
                             geminiApiKey = apiKey.trim(),
                             geminiModel = geminiModel,
+                            autoSyncSheets = autoSync,
                             spreadsheetName = sheetName.trim(),
                             spreadsheetId = sheetId.trim(),
                             webhookUrl = webhook.trim(),
@@ -337,14 +392,53 @@ internal fun SpreadsheetSettingsTab(
                             geminiCustomPrompt = prompt.trim()
                         )
                     )
+                    lastSavedTime = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+                    justSaved = true
+                    scope.launch {
+                        delay(3000)
+                        justSaved = false
+                    }
                 },
                 shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Slate900),
-                modifier = Modifier.fillMaxWidth()
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = when {
+                        justSaved -> Emerald600
+                        hasUnsavedChanges -> Slate900
+                        else -> Color(0xFF475569)
+                    }
+                ),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
-                Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(
+                    if (justSaved) Icons.Outlined.Check else Icons.Outlined.Save,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
                 Spacer(Modifier.width(6.dp))
-                Text("Simpan Pengaturan")
+                Text(
+                    when {
+                        justSaved -> "Pengaturan Tersimpan"
+                        hasUnsavedChanges -> "Simpan Perubahan"
+                        else -> "Simpan Pengaturan"
+                    },
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            if (lastSavedTime != null) {
+                Text(
+                    "✓ Terakhir disimpan pukul $lastSavedTime",
+                    fontSize = 11.sp,
+                    color = Emerald700,
+                    fontWeight = FontWeight.Medium
+                )
+            } else if (hasUnsavedChanges) {
+                Text(
+                    "Ada perubahan yang belum disimpan.",
+                    fontSize = 11.sp,
+                    color = Color(0xFFB45309),
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }
