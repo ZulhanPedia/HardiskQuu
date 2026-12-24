@@ -214,7 +214,36 @@ fun HomeScreen(repository: DiskRepository) {
 
                 Spacer(Modifier.height(12.dp))
 
-                activeDisk?.let { disk ->
+                if (activeDisk == null) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(24.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Storage,
+                            contentDescription = null,
+                            tint = Color(0xFF94A3B8),
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text("Belum ada hardisk", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Tambahkan hardisk pertama untuk mulai mencatat daftar folder dan foto.",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Button(onClick = { showAddDisk = true }) {
+                            Text("+ Tambah Hardisk")
+                        }
+                    }
+                } else {
+                activeDisk.let { disk ->
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = 88.dp)
@@ -306,6 +335,7 @@ fun HomeScreen(repository: DiskRepository) {
                             }
                         }
                     }
+                }
                 }
             }
         }
