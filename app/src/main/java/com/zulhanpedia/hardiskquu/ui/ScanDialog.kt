@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 fun ScanDialog(
     settings: AppSettings,
     onDismiss: () -> Unit,
+    onOpenSettings: () -> Unit,
     onScanned: (ScanResult, Uri?, Uri?) -> Unit
 ) {
     val context = LocalContext.current
@@ -30,18 +31,30 @@ fun ScanDialog(
     val pickShot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { shotUri = it }
     val pickDrive = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { driveUri = it }
 
+    val hasKey = settings.geminiApiKey.isNotBlank() || com.zulhanpedia.hardiskquu.BuildConfig.GEMINI_API_KEY.isNotBlank()
+
     AlertDialog(
         onDismissRequest = { if (!loading) onDismiss() },
         title = { Text("Scan Screenshot dengan Gemini AI") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!hasKey) {
+                    Text(
+                        "Gemini API Key belum diatur. Isi dulu di Pengaturan agar bisa membaca screenshot otomatis.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(onClick = onOpenSettings) {
+                        Text("Buka Pengaturan API Key")
+                    }
+                }
                 OutlinedButton(onClick = { pickShot.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (shotUri != null) "Screenshot Dipilih" else "Pilih Screenshot Isi Folder")
+                    Text(if (shotUri != null) "Screenshot Dipilih ✓" else "Pilih Screenshot Isi Folder")
                 }
                 OutlinedButton(onClick = { pickDrive.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (driveUri != null) "Foto Hardisk Dipilih" else "Pilih Foto Fisik Hardisk (Opsional)")
+                    Text(if (driveUri != null) "Foto Hardisk Dipilih ✓" else "Pilih Foto Fisik Hardisk (Opsional)")
                 }
-                errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
         },

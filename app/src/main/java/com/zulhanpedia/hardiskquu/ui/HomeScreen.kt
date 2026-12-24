@@ -118,6 +118,8 @@ fun HomeScreen(repository: DiskRepository) {
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { showScanDialog = true },
+                containerColor = Color(0xFF059669),
+                contentColor = Color.White,
                 icon = { Icon(Icons.Outlined.DocumentScanner, contentDescription = null) },
                 text = { Text("Scan AI") }
             )
@@ -341,25 +343,48 @@ fun HomeScreen(repository: DiskRepository) {
         }
     }
 
-    if (showScanDialog && activeDisk != null) {
+    if (showScanDialog) {
         ScanDialog(
             settings = settings,
             onDismiss = { showScanDialog = false },
+            onOpenSettings = {
+                showScanDialog = false
+                showSettings = true
+            },
             onScanned = { res, shotUri, driveUri ->
                 val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                persist(disks.map {
-                    if (it.id == activeDisk.id) {
-                        it.copy(
-                            brand = it.brand.ifBlank { res.detectedBrand },
-                            capacity = it.capacity.ifBlank { res.detectedCapacity },
-                            screenshotUri = shotUri?.toString() ?: it.screenshotUri,
-                            drivePhotoUri = driveUri?.toString() ?: it.drivePhotoUri,
-                            folders = it.folders + res.folders,
-                            updatedAt = today
-                        )
-                    } else it
-                })
-                statusMessage = "${res.folders.size} folder ditambahkan dari Gemini AI."
+                if (activeDisk == null) {
+                    val newId = "hdd-${UUID.randomUUID()}"
+                    val newName = res.detectedDriveName.ifBlank { "Hardisk-${disks.size + 1}" }
+                    val newDisk = HardDisk(
+                        id = newId,
+                        name = newName,
+                        sheetName = newName.replace(Regex("[^A-Za-z0-9_]"), "_").take(28),
+                        brand = res.detectedBrand,
+                        capacity = res.detectedCapacity,
+                        screenshotUri = shotUri?.toString() ?: "",
+                        drivePhotoUri = driveUri?.toString() ?: "",
+                        folders = res.folders,
+                        updatedAt = today
+                    )
+                    persist(disks + newDisk)
+                    selectedDiskId = newId
+                    statusMessage = "Sheet baru '$newName' dibuat dengan ${res.folders.size} folder dari Gemini AI."
+                } else {
+                    persist(disks.map {
+                        if (it.id == activeDisk.id) {
+                            it.copy(
+                                brand = it.brand.ifBlank { res.detectedBrand },
+                                capacity = it.capacity.ifBlank { res.detectedCapacity },
+                                screenshotUri = shotUri?.toString() ?: it.screenshotUri,
+                                drivePhotoUri = driveUri?.toString() ?: it.drivePhotoUri,
+                                folders = it.folders + res.folders,
+                                updatedAt = today
+                            )
+                        } else it
+                    })
+                    statusMessage = "${res.folders.size} folder ditambahkan dari Gemini AI."
+                }
                 showScanDialog = false
             }
         )
