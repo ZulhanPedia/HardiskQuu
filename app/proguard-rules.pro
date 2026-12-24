@@ -1,0 +1,1 @@
+# HardiskQuu ProGuard Rules

@@ -1,0 +1,128 @@
+[
+  {
+    "id": "hdd-01",
+    "name": "HDD-01 Proyek & Wedding",
+    "sheetName": "HDD01_Wedding",
+    "brand": "WD Elements Portable",
+    "capacity": "2 TB",
+    "physicalLocation": "Lemari Kerja · Rak Atas Kotak A",
+    "connectionType": "USB 3.0 Micro-B",
+    "notes": "Arsip utama proyek foto & video klien 2024–2025. Simpan di drybox.",
+    "updatedAt": "2026-12-23",
+    "folders": [
+      {
+        "id": "f-101",
+        "name": "01_Wedding_2025",
+        "rawName": "01_Wedding_2025",
+        "category": "Foto & Wedding",
+        "sizeText": "412 GB",
+        "itemNote": "Folder RAW & final edit acara 2025",
+        "addedVia": "gemini",
+        "addedAt": "2026-12-20"
+      },
+      {
+        "id": "f-102",
+        "name": "02_Client_Videos",
+        "rawName": "02_Client_Videos",
+        "category": "Video",
+        "sizeText": "528 GB",
+        "itemNote": "Master ekspor MP4 4K & file proyek",
+        "addedVia": "gemini",
+        "addedAt": "2026-12-20"
+      },
+      {
+        "id": "f-103",
+        "name": "03_RAW_Footage",
+        "rawName": "03_RAW_Footage",
+        "category": "Video",
+        "sizeText": "615 GB",
+        "itemNote": "Klip kamera Sony & drone mentah",
+        "addedVia": "gemini",
+        "addedAt": "2026-12-20"
+      },
+      {
+        "id": "f-104",
+        "name": "04_Software_Backup",
+        "rawName": "04_Software_Backup",
+        "category": "Software",
+        "sizeText": "48 GB",
+        "itemNote": "Installer Windows & utilitas editing",
+        "addedVia": "gemini",
+        "addedAt": "2026-12-20"
+      },
+      {
+        "id": "f-105",
+        "name": "05_Family_Archive",
+        "rawName": "05_Family_Archive",
+        "category": "Foto & Wedding",
+        "sizeText": "134 GB",
+        "itemNote": "Dokumentasi keluarga & liburan",
+        "addedVia": "gemini",
+        "addedAt": "2026-12-20"
+      },
+      {
+        "id": "f-106",
+        "name": "06_Lightroom_Presets",
+        "rawName": "06_Lightroom_Presets",
+        "category": "Proyek",
+        "sizeText": "2.4 GB",
+        "itemNote": "Koleksi preset warna & LUT grading",
+        "addedVia": "gemini",
+        "addedAt": "2026-12-20"
+      }
+    ]
+  },
+  {
+    "id": "hdd-02",
+    "name": "SSD-02 Backup & Dokumen",
+    "sheetName": "SSD02_Backup",
+    "brand": "Portable NVMe Enclosure Silver",
+    "capacity": "1 TB",
+    "physicalLocation": "Tas Laptop · Saku Depan",
+    "connectionType": "USB-C 3.2 Gen 2",
+    "notes": "Backup cepat dokumen kerja, source code, dan aset desain harian.",
+    "updatedAt": "2026-12-22",
+    "folders": [
+      {
+        "id": "f-201",
+        "name": "Source Code Android",
+        "rawName": "source_code_android",
+        "category": "Proyek",
+        "sizeText": "18 GB",
+        "itemNote": "Backup proyek CatatanQuu & HardiskQuu",
+        "addedVia": "direct_read",
+        "addedAt": "2026-12-22"
+      },
+      {
+        "id": "f-202",
+        "name": "Dokumen Pajak & Kontrak",
+        "rawName": "Dokumen_Pajak_Kontrak",
+        "category": "Dokumen",
+        "sizeText": "4.1 GB",
+        "itemNote": "PDF invoice & perjanjian klien",
+        "addedVia": "manual",
+        "addedAt": "2026-12-22"
+      },
+      {
+        "id": "f-203",
+        "name": "Aset Desain & Font",
+        "rawName": "aset_desain_font",
+        "category": "Proyek",
+        "sizeText": "26 GB",
+        "itemNote": "Mockup, template PSD, ikon, font",
+        "addedVia": "direct_read",
+        "addedAt": "2026-12-22"
+      },
+      {
+        "id": "f-204",
+        "name": "Backup HP & WhatsApp",
+        "rawName": "Backup_HP_WA",
+        "category": "Backup",
+        "sizeText": "92 GB",
+        "itemNote": "Arsip foto kamera ponsel & chat",
+        "addedVia": "manual",
+        "addedAt": "2026-12-22"
+      }
+    ]
+  }
+]
