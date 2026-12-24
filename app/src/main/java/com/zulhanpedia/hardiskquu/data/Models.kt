@@ -8,8 +8,23 @@ data class FolderEntry(
     val sizeText: String = "",
     val itemNote: String = "",
     val addedVia: String = "manual",
-    val addedAt: String = ""
+    val addedAt: String = "",
+    val parentId: String = ""
 )
+
+fun buildFolderPath(folders: List<FolderEntry>, folderId: String): String {
+    if (folderId.isBlank()) return ""
+    val byId = folders.associateBy { it.id }
+    val parts = mutableListOf<String>()
+    var cur: String? = folderId
+    val seen = mutableSetOf<String>()
+    while (!cur.isNullOrBlank() && seen.add(cur)) {
+        val f = byId[cur] ?: break
+        parts.add(f.name)
+        cur = f.parentId
+    }
+    return parts.reversed().joinToString(" / ")
+}
 
 data class HardDisk(
     val id: String,

@@ -37,16 +37,18 @@ internal fun ScanTab(
     disks: List<HardDisk>,
     settings: AppSettings,
     defaultTargetId: String,
+    defaultParentFolderId: String,
     onOpenSettings: () -> Unit,
     onNotify: (String, Boolean) -> Unit,
     onCreateDisk: (String) -> String,
-    onSaveResult: (String, String, ScanResult, Uri?, Uri?) -> Unit
+    onSaveResult: (String, String, String, ScanResult, Uri?, Uri?) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var shotUri by remember { mutableStateOf<Uri?>(null) }
     var driveUri by remember { mutableStateOf<Uri?>(null) }
     var targetId by remember { mutableStateOf(defaultTargetId) }
+    var targetParentFolderId by remember { mutableStateOf(defaultParentFolderId) }
     var newSheetName by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var scanResult by remember { mutableStateOf<ScanResult?>(null) }
@@ -54,6 +56,13 @@ internal fun ScanTab(
     LaunchedEffect(disks) {
         if (targetId != "NEW" && disks.none { it.id == targetId }) {
             targetId = disks.firstOrNull()?.id ?: "NEW"
+            targetParentFolderId = ""
+        }
+    }
+    val selectedDisk = disks.find { it.id == targetId }
+    LaunchedEffect(targetId, selectedDisk?.folders) {
+        if (selectedDisk == null || selectedDisk.folders.none { it.id == targetParentFolderId }) {
+            targetParentFolderId = ""
         }
     }
 
@@ -172,6 +181,35 @@ internal fun ScanTab(
                 Text("Kosongkan jika ingin nama hardisk dibaca otomatis dari foto.", fontSize = 11.sp, color = Slate500, modifier = Modifier.padding(top = 4.dp))
             }
 
+            if (selectedDisk != null && selectedDisk.folders.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text("Masukkan ke Folder (opsional untuk subfolder):", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Slate700)
+                Spacer(Modifier.height(6.dp))
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = targetParentFolderId.isBlank(),
+                        onClick = { targetParentFolderId = "" },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFFECFDF5),
+                            selectedLabelColor = Emerald700
+                        ),
+                        label = { Text("Folder Utama (Root)", fontSize = 12.sp) }
+                    )
+                    selectedDisk.folders.forEach { folder ->
+                        val fullPath = buildFolderPath(selectedDisk.folders, folder.id)
+                        FilterChip(
+                            selected = targetParentFolderId == folder.id,
+                            onClick = { targetParentFolderId = folder.id },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color(0xFFECFDF5),
+                                selectedLabelColor = Emerald700
+                            ),
+                            label = { Text(fullPath.ifBlank { folder.name }, fontSize = 12.sp) }
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(12.dp))
             Button(
                 enabled = !loading && (shotUri != null || driveUri != null),
@@ -224,7 +262,7 @@ internal fun ScanTab(
                         if (result.summary.isNotBlank()) Text(result.summary, fontSize = 12.sp, color = Slate500)
                     }
                     Button(
-                        onClick = { onSaveResult(targetId, newSheetName, result, shotUri, driveUri) },
+                        onClick = { onSaveResult(targetId, targetParentFolderId, newSheetName, result, shotUri, driveUri) },
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Slate900)
                     ) { Text("Simpan", fontSize = 12.sp) }

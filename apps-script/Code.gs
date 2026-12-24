@@ -32,7 +32,7 @@ const GEMINI_FALLBACK_MODEL = 'gemini-helium';
 const INDEX_SHEET_NAME = 'Ringkasan_Hardisk';
 const INBOX_FOLDER_NAME = 'HardiskQuu_Inbox';
 const DONE_FOLDER_NAME = 'Selesai';
-const FOLDER_HEADER = ['No', 'Nama Folder', 'Nama Asli', 'Kategori', 'Ukuran', 'Sumber', 'Catatan Isi', 'Tanggal'];
+const FOLDER_HEADER = ['No', 'Nama Folder', 'Nama Asli', 'Lokasi Folder', 'Kategori', 'Ukuran', 'Sumber', 'Catatan Isi', 'Tanggal'];
 
 function onOpen() {
   SpreadsheetApp.getUi()
@@ -46,9 +46,10 @@ function onOpen() {
     .addToUi();
 }
 
-function getWorkbook() {
-  if (TARGET_SPREADSHEET_ID) {
-    return SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
+function getWorkbook(overrideId) {
+  const id = String(overrideId || TARGET_SPREADSHEET_ID || '').trim();
+  if (id) {
+    return SpreadsheetApp.openById(id);
   }
   return SpreadsheetApp.getActiveSpreadsheet();
 }
@@ -424,6 +425,7 @@ function appendFoldersDeduplicated(sheetName, meta, folders, sourceLabel) {
       existingCount + newRows.length + 1,
       name,
       rawName,
+      String(f.parentPath || 'Utama').trim() || 'Utama',
       String(f.category || 'Lainnya').trim(),
       String(f.sizeText || '-').trim() || '-',
       String(f.addedVia || sourceLabel || 'gemini'),
@@ -672,7 +674,7 @@ function doPost(e) {
     }
 
     // Mode 2: Sinkronisasi penuh dari HardiskQuu Web & Android
-    const ss = getWorkbook();
+    const ss = getWorkbook(data.spreadsheetId);
     const disks = Array.isArray(data.disks) ? data.disks : [];
 
     disks.forEach(function (disk) {
@@ -703,6 +705,7 @@ function doPost(e) {
             i + 1,
             f.name || '',
             f.rawName || f.name || '',
+            f.parentPath ? String(f.parentPath) : 'Utama',
             f.category || 'Lainnya',
             f.sizeText || '-',
             f.addedVia || 'manual',

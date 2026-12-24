@@ -79,6 +79,7 @@ class DiskRepository(private val context: Context) {
                         .put("itemNote", f.itemNote)
                         .put("addedVia", f.addedVia)
                         .put("addedAt", f.addedAt)
+                        .put("parentId", f.parentId)
                 )
             }
             obj.put("folders", fArr)
@@ -102,7 +103,8 @@ class DiskRepository(private val context: Context) {
                     sizeText = f.optString("sizeText"),
                     itemNote = f.optString("itemNote"),
                     addedVia = f.optString("addedVia", "manual"),
-                    addedAt = f.optString("addedAt")
+                    addedAt = f.optString("addedAt"),
+                    parentId = f.optString("parentId", "")
                 )
             }
             HardDisk(
