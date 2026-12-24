@@ -18,6 +18,7 @@ class DiskRepository(private val context: Context) {
         includeIndexSheet = prefs.getBoolean("includeIndexSheet", true),
         namingStyle = prefs.getString("namingStyle", "clean_title") ?: "clean_title",
         geminiApiKey = prefs.getString("geminiApiKey", "") ?: "",
+        geminiModel = prefs.getString("geminiModel", "gemini-3.5-flash-lite") ?: "gemini-3.5-flash-lite",
         geminiCustomPrompt = prefs.getString(
             "geminiCustomPrompt",
             "Prioritaskan folder utama, abaikan folder sistem seperti \$RECYCLE.BIN."
@@ -33,6 +34,7 @@ class DiskRepository(private val context: Context) {
             .putBoolean("includeIndexSheet", settings.includeIndexSheet)
             .putString("namingStyle", settings.namingStyle)
             .putString("geminiApiKey", settings.geminiApiKey.trim())
+            .putString("geminiModel", settings.geminiModel.trim().ifBlank { "gemini-3.5-flash-lite" })
             .putString("geminiCustomPrompt", settings.geminiCustomPrompt)
             .apply()
     }

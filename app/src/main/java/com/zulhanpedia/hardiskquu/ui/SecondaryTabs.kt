@@ -35,18 +35,26 @@ internal fun ScanTab(
     defaultTargetId: String,
     onOpenSettings: () -> Unit,
     onNotify: (String, Boolean) -> Unit,
-    onSaveResult: (String, ScanResult, Uri?, Uri?) -> Unit
+    onCreateDisk: (String) -> String,
+    onSaveResult: (String, String, ScanResult, Uri?, Uri?) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var shotUri by remember { mutableStateOf<Uri?>(null) }
     var driveUri by remember { mutableStateOf<Uri?>(null) }
     var targetId by remember { mutableStateOf(defaultTargetId) }
+    var newSheetName by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var scanResult by remember { mutableStateOf<ScanResult?>(null) }
 
-    val pickShot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { shotUri = it }
-    val pickDrive = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { driveUri = it }
+    LaunchedEffect(disks) {
+        if (targetId != "NEW" && disks.none { it.id == targetId }) {
+            targetId = disks.firstOrNull()?.id ?: "NEW"
+        }
+    }
+
+    val pickShot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) shotUri = it }
+    val pickDrive = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) driveUri = it }
     val hasKey = settings.geminiApiKey.isNotBlank() || BuildConfig.GEMINI_API_KEY.isNotBlank()
 
     Column(
@@ -91,10 +99,73 @@ internal fun ScanTab(
             Text("Masukkan ke Sheet:", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Slate700)
             Spacer(Modifier.height(6.dp))
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = targetId == "NEW", onClick = { targetId = "NEW" }, label = { Text("+ Sheet Baru", fontSize = 12.sp) })
+                FilterChip(
+                    selected = targetId == "NEW",
+                    onClick = { targetId = "NEW" },
+                    leadingIcon = if (targetId == "NEW") {
+                        { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    } else {
+                        { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFECFDF5),
+                        selectedLabelColor = Emerald700,
+                        selectedLeadingIconColor = Emerald700
+                    ),
+                    label = { Text("Sheet Baru", fontSize = 12.sp) }
+                )
                 disks.forEach { d ->
-                    FilterChip(selected = targetId == d.id, onClick = { targetId = d.id }, label = { Text(d.name, fontSize = 12.sp) })
+                    FilterChip(
+                        selected = targetId == d.id,
+                        onClick = { targetId = d.id },
+                        leadingIcon = if (targetId == d.id) {
+                            { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        } else null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFFECFDF5),
+                            selectedLabelColor = Emerald700,
+                            selectedLeadingIconColor = Emerald700
+                        ),
+                        label = { Text(d.name, fontSize = 12.sp) }
+                    )
                 }
+            }
+
+            if (targetId == "NEW") {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = newSheetName,
+                        onValueChange = { newSheetName = it },
+                        placeholder = { Text("Nama sheet baru (opsional)", fontSize = 12.sp) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = RowAlt,
+                            focusedBorderColor = Emerald600,
+                            unfocusedBorderColor = BorderColor
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            val createdId = onCreateDisk(newSheetName)
+                            targetId = createdId
+                            newSheetName = ""
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Slate900),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(50.dp)
+                    ) {
+                        Text("Buat Sheet", fontSize = 12.sp)
+                    }
+                }
+                Text("Kosongkan jika ingin nama hardisk dibaca otomatis dari foto.", fontSize = 11.sp, color = Slate500, modifier = Modifier.padding(top = 4.dp))
             }
 
             Spacer(Modifier.height(12.dp))
@@ -119,6 +190,12 @@ internal fun ScanTab(
             ) {
                 Text(if (loading) "Membaca Screenshot..." else "Analisa dengan Gemini AI", fontSize = 14.sp)
             }
+            Text(
+                "Model aktif: ${settings.geminiModel} (auto-fallback jika sibuk)",
+                fontSize = 11.sp,
+                color = Slate500,
+                modifier = Modifier.padding(top = 6.dp)
+            )
             if (loading) {
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Emerald600)
@@ -143,7 +220,7 @@ internal fun ScanTab(
                         if (result.summary.isNotBlank()) Text(result.summary, fontSize = 12.sp, color = Slate500)
                     }
                     Button(
-                        onClick = { onSaveResult(targetId, result, shotUri, driveUri) },
+                        onClick = { onSaveResult(targetId, newSheetName, result, shotUri, driveUri) },
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Slate900)
                     ) { Text("Simpan", fontSize = 12.sp) }
@@ -174,6 +251,7 @@ internal fun SpreadsheetSettingsTab(
     onSyncSheets: () -> Unit
 ) {
     var apiKey by remember { mutableStateOf(settings.geminiApiKey) }
+    var geminiModel by remember { mutableStateOf(settings.geminiModel) }
     var showKey by remember { mutableStateOf(false) }
     var sheetName by remember { mutableStateOf(settings.spreadsheetName) }
     var sheetId by remember { mutableStateOf(settings.spreadsheetId) }
@@ -208,7 +286,7 @@ internal fun SpreadsheetSettingsTab(
                 .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
                 .padding(14.dp)
         ) {
-            Text("Kunci Gemini AI", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+            Text("Kunci & Model Gemini AI", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
             OutlinedTextField(
                 value = apiKey,
                 onValueChange = { apiKey = it },
@@ -223,12 +301,25 @@ internal fun SpreadsheetSettingsTab(
                 },
                 modifier = Modifier.fillMaxWidth()
             )
-            Text("Tersimpan lokal di perangkat ini.", fontSize = 11.sp, color = Slate500)
+            Text("Model Default:", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Slate700)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                FilterChip(
+                    selected = geminiModel == "gemini-3.5-flash-lite",
+                    onClick = { geminiModel = "gemini-3.5-flash-lite" },
+                    label = { Text("gemini-3.5-flash-lite (Cepat)", fontSize = 12.sp) }
+                )
+                FilterChip(
+                    selected = geminiModel == "gemini-helium",
+                    onClick = { geminiModel = "gemini-helium" },
+                    label = { Text("gemini-helium (Flash)", fontSize = 12.sp) }
+                )
+            }
+            Text("Tersimpan lokal di perangkat ini. Otomatis fallback ke model kedua jika timeout.", fontSize = 11.sp, color = Slate500)
 
             HorizontalDivider(color = BorderColor, modifier = Modifier.padding(vertical = 4.dp))
             Text("Koneksi Google Sheets", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
             OutlinedTextField(sheetName, { sheetName = it }, label = { Text("Nama Database") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(sheetId, { sheetId = it }, label = { Text("Google Sheet ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(sheetId, { sheetId = it }, label = { Text("Google Sheet ID (opsional, ID saja)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(webhook, { webhook = it }, label = { Text("URL Web App Apps Script") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(prefix, { prefix = it }, label = { Text("Awalan Nama Sheet") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(prompt, { prompt = it }, label = { Text("Aturan Gemini Penamaan Folder") }, maxLines = 3, modifier = Modifier.fillMaxWidth())
@@ -238,6 +329,7 @@ internal fun SpreadsheetSettingsTab(
                     onSaveSettings(
                         settings.copy(
                             geminiApiKey = apiKey.trim(),
+                            geminiModel = geminiModel,
                             spreadsheetName = sheetName.trim(),
                             spreadsheetId = sheetId.trim(),
                             webhookUrl = webhook.trim(),

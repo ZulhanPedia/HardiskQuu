@@ -27,7 +27,8 @@ const TARGET_SPREADSHEET_ID = 'https://docs.google.com/spreadsheets/d/1twY5qlRld
 const SHEET_PREFIX = 'Ai Disk';
 const DEFAULT_NAMING_STYLE = 'clean_title';
 const DEFAULT_CUSTOM_PROMPT = 'Prioritaskan nama folder utama, abaikan folder sistem seperti $RECYCLE.BIN dan System Volume Information.';
-const GEMINI_MODEL = 'gemini-helium';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_FALLBACK_MODEL = 'gemini-helium';
 const INDEX_SHEET_NAME = 'Ringkasan_Hardisk';
 const INBOX_FOLDER_NAME = 'HardiskQuu_Inbox';
 const DONE_FOLDER_NAME = 'Selesai';
@@ -268,53 +269,66 @@ function callGeminiScan(images, hintName) {
 
   inputParts.push({ type: 'text', text: promptText });
 
-  const payload = {
-    model: GEMINI_MODEL,
-    input: inputParts,
-    store: false,
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: {
-        type: 'object',
-        properties: {
-          detectedDriveName: { type: 'string' },
-          detectedBrand: { type: 'string' },
-          detectedCapacity: { type: 'string' },
-          summary: { type: 'string' },
-          folders: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                name: { type: 'string' },
-                rawName: { type: 'string' },
-                category: { type: 'string' },
-                sizeText: { type: 'string' },
-                itemNote: { type: 'string' }
-              },
-              required: ['name']
-            }
-          }
-        },
-        required: ['folders']
-      }
-    }
-  };
-
+  const models = [GEMINI_MODEL, GEMINI_FALLBACK_MODEL];
   const url = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-  const resp = UrlFetchApp.fetch(url, {
-    method: 'post',
-    contentType: 'application/json',
-    headers: { 'x-goog-api-key': apiKey },
-    payload: JSON.stringify(payload),
-    muteHttpExceptions: true
-  });
+  let code = 0;
+  let body = '';
 
-  const code = resp.getResponseCode();
-  const body = resp.getContentText();
+  for (let i = 0; i < models.length; i++) {
+    const payload = {
+      model: models[i],
+      input: inputParts,
+      store: false,
+      generation_config: { thinking_level: 'minimal' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            detectedDriveName: { type: 'string' },
+            detectedBrand: { type: 'string' },
+            detectedCapacity: { type: 'string' },
+            summary: { type: 'string' },
+            folders: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string' },
+                  rawName: { type: 'string' },
+                  category: { type: 'string' },
+                  sizeText: { type: 'string' },
+                  itemNote: { type: 'string' }
+                },
+                required: ['name']
+              }
+            }
+          },
+          required: ['folders']
+        }
+      }
+    };
+
+    const resp = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': apiKey },
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
+
+    code = resp.getResponseCode();
+    body = resp.getContentText();
+    if (code >= 200 && code < 300) break;
+    if ((code === 404 || code === 429 || code >= 500) && i < models.length - 1) {
+      continue;
+    }
+    break;
+  }
+
   if (code < 200 || code >= 300) {
-    if (code === 400 || code === 403) {
+    if (code === 400 || code === 401 || code === 403) {
       throw new Error('API Key Gemini tidak valid atau ditolak (HTTP ' + code + '). Periksa menu Atur Gemini API Key.');
     }
     if (code === 429) {

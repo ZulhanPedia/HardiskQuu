@@ -34,6 +34,7 @@ data class AppSettings(
     val includeIndexSheet: Boolean = true,
     val namingStyle: String = "clean_title",
     val geminiApiKey: String = "",
+    val geminiModel: String = "gemini-3.5-flash-lite",
     val geminiCustomPrompt: String = "Prioritaskan folder utama, abaikan folder sistem seperti \$RECYCLE.BIN."
 )
 

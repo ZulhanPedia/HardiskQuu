@@ -207,11 +207,28 @@ fun HomeScreen(repository: DiskRepository) {
                     defaultTargetId = if (activeSheetId != "ALL") activeSheetId else (disks.firstOrNull()?.id ?: "NEW"),
                     onOpenSettings = { currentTab = AppTab.SPREADSHEET },
                     onNotify = { m, e -> notify(m, e) },
-                    onSaveResult = { targetId, res, shotUri, driveUri ->
+                    onCreateDisk = { rawName ->
                         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                        if (targetId == "NEW" || disks.isEmpty()) {
+                        val newId = "hdd-${UUID.randomUUID()}"
+                        val cleanName = rawName.trim().ifBlank { "Hardisk-${disks.size + 1}" }
+                        val created = HardDisk(
+                            id = newId,
+                            name = cleanName,
+                            sheetName = cleanName.replace(Regex("[^A-Za-z0-9_]"), "_").take(28),
+                            updatedAt = today
+                        )
+                        persist(disks + created)
+                        activeSheetId = newId
+                        notify("Sheet baru '$cleanName' berhasil dibuat.")
+                        newId
+                    },
+                    onSaveResult = { targetId, customName, res, shotUri, driveUri ->
+                        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        if (targetId == "NEW" || disks.none { it.id == targetId }) {
                             val newId = "hdd-${UUID.randomUUID()}"
-                            val newName = res.detectedDriveName.ifBlank { "Hardisk-${disks.size + 1}" }
+                            val newName = customName.trim()
+                                .ifBlank { res.detectedDriveName }
+                                .ifBlank { "Hardisk-${disks.size + 1}" }
                             val created = HardDisk(
                                 id = newId,
                                 name = newName,
