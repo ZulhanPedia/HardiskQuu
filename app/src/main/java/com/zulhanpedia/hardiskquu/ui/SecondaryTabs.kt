@@ -12,8 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -133,7 +131,7 @@ internal fun ScanTab(
                                 .background(Slate900.copy(alpha = 0.8f))
                                 .clickable { shotUri = null }
                         ) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Hapus screenshot", tint = Color.White, modifier = Modifier.size(14.dp))
+                            Icon(AppIcons.Close, contentDescription = "Hapus screenshot", tint = Color.White, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
@@ -150,7 +148,7 @@ internal fun ScanTab(
                                 .background(Slate900.copy(alpha = 0.8f))
                                 .clickable { driveUri = null }
                         ) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Hapus foto", tint = Color.White, modifier = Modifier.size(14.dp))
+                            Icon(AppIcons.Close, contentDescription = "Hapus foto", tint = Color.White, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
@@ -164,9 +162,9 @@ internal fun ScanTab(
                     selected = targetId == "NEW",
                     onClick = { targetId = "NEW" },
                     leadingIcon = if (targetId == "NEW") {
-                        { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        { Icon(AppIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                     } else {
-                        { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        { Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp)) }
                     },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFFECFDF5),
@@ -180,7 +178,7 @@ internal fun ScanTab(
                         selected = targetId == d.id,
                         onClick = { targetId = d.id },
                         leadingIcon = if (targetId == d.id) {
-                            { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            { Icon(AppIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                         } else null,
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Color(0xFFECFDF5),
@@ -462,7 +460,7 @@ internal fun SpreadsheetSettingsTab(
                 Spacer(Modifier.width(8.dp))
                 Text("Mengirim ke Google Sheets...")
             } else {
-                Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Kirim ${disks.size} Sheet ke Google Sheets")
             }
@@ -480,7 +478,7 @@ internal fun SpreadsheetSettingsTab(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    if (lastSyncedAt.isNotBlank()) Icons.Outlined.CloudDone else Icons.Outlined.CloudQueue,
+                    if (lastSyncedAt.isNotBlank()) AppIcons.CloudDone else AppIcons.CloudQueue,
                     contentDescription = null,
                     tint = if (lastSyncedAt.isNotBlank()) Emerald600 else Slate400,
                     modifier = Modifier.size(16.dp)
@@ -514,7 +512,7 @@ internal fun SpreadsheetSettingsTab(
                 visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     IconButton(onClick = { showKey = !showKey }) {
-                        Icon(if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, contentDescription = "Tampilkan/Sembunyikan")
+                        Icon(if (showKey) AppIcons.VisibilityOff else AppIcons.Visibility, contentDescription = "Tampilkan/Sembunyikan")
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -620,7 +618,7 @@ internal fun SpreadsheetSettingsTab(
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 Icon(
-                    if (justSaved) Icons.Outlined.Check else Icons.Outlined.Save,
+                    if (justSaved) AppIcons.Check else AppIcons.Save,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -672,7 +670,7 @@ internal fun SpreadsheetSettingsTab(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Salin JSON", fontSize = 12.sp)
                 }
@@ -683,7 +681,7 @@ internal fun SpreadsheetSettingsTab(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(AppIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Bagikan", fontSize = 12.sp)
                 }

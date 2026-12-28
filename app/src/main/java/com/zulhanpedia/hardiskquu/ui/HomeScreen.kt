@@ -18,9 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,7 +34,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.zulhanpedia.hardiskquu.data.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -245,9 +241,9 @@ fun HomeScreen(repository: DiskRepository) {
                         AppTab.entries.forEach { tab ->
                             val selected = currentTab == tab
                             val icon = when (tab) {
-                                AppTab.CATALOG -> Icons.Outlined.Storage
-                                AppTab.SCAN -> Icons.Outlined.DocumentScanner
-                                AppTab.SPREADSHEET -> Icons.Outlined.TableChart
+                                AppTab.CATALOG -> AppIcons.Storage
+                                AppTab.SCAN -> AppIcons.DocumentScanner
+                                AppTab.SPREADSHEET -> AppIcons.TableChart
                             }
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -586,10 +582,10 @@ internal fun MediaCard(title: String, uri: String, isPhoto: Boolean, onClick: ()
                 .clickable { onClick() }
         ) {
             if (uri.isNotBlank()) {
-                AsyncImage(model = uri, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                LocalUriImage(uri = uri, contentDescription = title, contentScale = ContentScale.Crop, maxDim = 480, modifier = Modifier.fillMaxSize())
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(if (isPhoto) Icons.Outlined.CameraAlt else Icons.Outlined.Image, contentDescription = null, tint = Slate400, modifier = Modifier.size(22.dp))
+                    Icon(if (isPhoto) AppIcons.CameraAlt else AppIcons.Image, contentDescription = null, tint = Slate400, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.height(4.dp))
                     Text("Ketuk unggah", fontSize = 11.sp, color = Slate500)
                 }
@@ -647,14 +643,14 @@ private fun CatalogTab(
                 value = searchQuery,
                 onValueChange = onSearchChange,
                 placeholder = { Text("Cari folder, subfolder, atau hardisk...", fontSize = 14.sp, color = Slate400) },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = Slate400, modifier = Modifier.size(18.dp)) },
+                leadingIcon = { Icon(AppIcons.Search, contentDescription = null, tint = Slate400, modifier = Modifier.size(18.dp)) },
                 trailingIcon = {
                     if (searchQuery.isNotBlank()) {
                         IconButton(onClick = {
                             onSearchChange("")
                             focusManager.clearFocus()
                         }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Hapus", modifier = Modifier.size(16.dp))
+                            Icon(AppIcons.Close, contentDescription = "Hapus", modifier = Modifier.size(16.dp))
                         }
                     }
                 },
@@ -766,7 +762,7 @@ private fun CatalogTab(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.fillMaxWidth().padding(28.dp)
                     ) {
-                        Icon(Icons.Outlined.SearchOff, contentDescription = null, tint = Slate400, modifier = Modifier.size(36.dp))
+                        Icon(AppIcons.SearchOff, contentDescription = null, tint = Slate400, modifier = Modifier.size(36.dp))
                         Spacer(Modifier.height(8.dp))
                         Text("Tidak ada hasil untuk '$searchQuery'.", fontSize = 13.sp, color = Slate500)
                         Spacer(Modifier.height(10.dp))
@@ -804,14 +800,14 @@ private fun CatalogTab(
                                         }
                                         .padding(horizontal = 14.dp, vertical = 11.dp)
                                 ) {
-                                    Icon(Icons.Outlined.Storage, contentDescription = null, tint = Slate900, modifier = Modifier.size(18.dp))
+                                    Icon(AppIcons.Storage, contentDescription = null, tint = Slate900, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(disk.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         val meta = listOf(disk.brand, disk.capacity, "${disk.folders.size} folder").filter { it.isNotBlank() }.joinToString(" · ")
                                         Text(meta, fontSize = 11.sp, color = Slate500, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
-                                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = Slate400, modifier = Modifier.size(18.dp))
+                                    Icon(AppIcons.ChevronRight, contentDescription = null, tint = Slate400, modifier = Modifier.size(18.dp))
                                 }
                                 HorizontalDivider(color = RowAlt)
                             }
@@ -842,7 +838,7 @@ private fun CatalogTab(
                                         .padding(horizontal = 14.dp, vertical = 11.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                        Icon(Icons.Outlined.Folder, contentDescription = null, tint = Emerald600, modifier = Modifier.size(18.dp))
+                                        Icon(AppIcons.Folder, contentDescription = null, tint = Emerald600, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(10.dp))
                                         Column {
                                             Text(folder.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Slate900, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -854,7 +850,7 @@ private fun CatalogTab(
                                     if (folder.sizeText.isNotBlank()) {
                                         Text(folder.sizeText, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = Slate700, modifier = Modifier.padding(end = 6.dp))
                                     }
-                                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = Slate400, modifier = Modifier.size(18.dp))
+                                    Icon(AppIcons.ChevronRight, contentDescription = null, tint = Slate400, modifier = Modifier.size(18.dp))
                                 }
                                 HorizontalDivider(color = RowAlt)
                             }
@@ -928,7 +924,7 @@ private fun SummarySheetList(
                         if (disks.isNotEmpty()) {
                             Spacer(Modifier.width(4.dp))
                             IconButton(onClick = onShareAll, modifier = Modifier.size(30.dp)) {
-                                Icon(Icons.Outlined.Share, contentDescription = "Bagikan ringkasan", tint = Slate500, modifier = Modifier.size(17.dp))
+                                Icon(AppIcons.Share, contentDescription = "Bagikan ringkasan", tint = Slate500, modifier = Modifier.size(17.dp))
                             }
                         }
                     }
@@ -936,7 +932,7 @@ private fun SummarySheetList(
                 HorizontalDivider(color = BorderColor)
                 if (disks.isEmpty()) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp)) {
-                        Icon(Icons.Outlined.Storage, contentDescription = null, tint = Color(0xFFCBD5E1), modifier = Modifier.size(44.dp))
+                        Icon(AppIcons.Storage, contentDescription = null, tint = Color(0xFFCBD5E1), modifier = Modifier.size(44.dp))
                         Spacer(Modifier.height(10.dp))
                         Text("Belum ada hardisk tercatat", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
                         Spacer(Modifier.height(4.dp))
@@ -963,10 +959,10 @@ private fun SummarySheetList(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 if (d.drivePhotoUri.isNotBlank()) {
-                                    AsyncImage(model = d.drivePhotoUri, contentDescription = d.name, contentScale = ContentScale.Crop, modifier = Modifier.size(38.dp, 30.dp).clip(RoundedCornerShape(5.dp)).border(1.dp, BorderColor, RoundedCornerShape(5.dp)))
+                                    LocalUriImage(uri = d.drivePhotoUri, contentDescription = d.name, contentScale = ContentScale.Crop, maxDim = 160, modifier = Modifier.size(38.dp, 30.dp).clip(RoundedCornerShape(5.dp)).border(1.dp, BorderColor, RoundedCornerShape(5.dp)))
                                 } else {
                                     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(38.dp, 30.dp).clip(RoundedCornerShape(5.dp)).background(RowAlt).border(1.dp, BorderColor, RoundedCornerShape(5.dp))) {
-                                        Icon(Icons.Outlined.Storage, contentDescription = null, tint = Slate400, modifier = Modifier.size(16.dp))
+                                        Icon(AppIcons.Storage, contentDescription = null, tint = Slate400, modifier = Modifier.size(16.dp))
                                     }
                                 }
                                 Spacer(Modifier.width(10.dp))
@@ -983,7 +979,7 @@ private fun SummarySheetList(
                             }
                             Text(d.capacity.ifBlank { "—" }, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = Slate700, modifier = Modifier.width(68.dp))
                             Text("${d.folders.size}", fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = Emerald700, modifier = Modifier.width(46.dp))
-                            Icon(Icons.Outlined.ChevronRight, contentDescription = "Buka", tint = Slate400, modifier = Modifier.size(18.dp))
+                            Icon(AppIcons.ChevronRight, contentDescription = "Buka", tint = Slate400, modifier = Modifier.size(18.dp))
                         }
                         HorizontalDivider(color = BorderColor)
                     }
@@ -1108,13 +1104,13 @@ private fun ActiveDiskSheetBody(
                         }
                         Row {
                             IconButton(onClick = onShareDisk, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Outlined.Share, contentDescription = "Bagikan", tint = Slate500, modifier = Modifier.size(18.dp))
+                                Icon(AppIcons.Share, contentDescription = "Bagikan", tint = Slate500, modifier = Modifier.size(18.dp))
                             }
                             IconButton(onClick = onEditDisk, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Outlined.Edit, contentDescription = "Edit", tint = Slate500, modifier = Modifier.size(18.dp))
+                                Icon(AppIcons.Edit, contentDescription = "Edit", tint = Slate500, modifier = Modifier.size(18.dp))
                             }
                             IconButton(onClick = onDeleteDisk, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus", tint = Slate500, modifier = Modifier.size(18.dp))
+                                Icon(AppIcons.DeleteOutline, contentDescription = "Hapus", tint = Slate500, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -1142,7 +1138,7 @@ private fun ActiveDiskSheetBody(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     if (currentFolderId.isNotBlank()) {
                         Icon(
-                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            AppIcons.ArrowBack,
                             contentDescription = "Naik",
                             tint = Emerald700,
                             modifier = Modifier
@@ -1231,7 +1227,7 @@ private fun ActiveDiskSheetBody(
                         .clickable { onOpenFolder(folder.id) }
                         .padding(start = 14.dp, end = 6.dp, top = 9.dp, bottom = 9.dp)
                 ) {
-                    Icon(Icons.Outlined.Folder, contentDescription = null, tint = Color(0xFF0EA5E9), modifier = Modifier.size(19.dp))
+                    Icon(AppIcons.Folder, contentDescription = null, tint = Color(0xFF0EA5E9), modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(folder.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Slate900, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1243,12 +1239,12 @@ private fun ActiveDiskSheetBody(
                     }
                     Text(folder.sizeText.ifBlank { "—" }, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = Slate700, modifier = Modifier.width(58.dp))
                     IconButton(onClick = { onEditFolder(folder) }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Outlined.Edit, contentDescription = "Edit atau pindah", tint = Slate400, modifier = Modifier.size(15.dp))
+                        Icon(AppIcons.Edit, contentDescription = "Edit atau pindah", tint = Slate400, modifier = Modifier.size(15.dp))
                     }
                     IconButton(onClick = { onDeleteFolder(folder) }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus", tint = Slate400, modifier = Modifier.size(16.dp))
+                        Icon(AppIcons.DeleteOutline, contentDescription = "Hapus", tint = Slate400, modifier = Modifier.size(16.dp))
                     }
-                    Icon(Icons.Outlined.ChevronRight, contentDescription = "Buka subfolder", tint = Slate400, modifier = Modifier.size(18.dp))
+                    Icon(AppIcons.ChevronRight, contentDescription = "Buka subfolder", tint = Slate400, modifier = Modifier.size(18.dp))
                 }
             }
         }

@@ -3,9 +3,6 @@ package com.zulhanpedia.hardiskquu.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -46,7 +43,7 @@ fun SettingsDialog(
                     trailingIcon = {
                         IconButton(onClick = { showKey = !showKey }) {
                             Icon(
-                                if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                if (showKey) AppIcons.VisibilityOff else AppIcons.Visibility,
                                 contentDescription = "Tampilkan/Sembunyikan Key"
                             )
                         }

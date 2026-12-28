@@ -8,8 +8,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
 import com.zulhanpedia.hardiskquu.data.FolderEntry
 import com.zulhanpedia.hardiskquu.data.HardDisk
 import com.zulhanpedia.hardiskquu.data.buildFolderPath
@@ -320,7 +317,7 @@ internal fun ConfirmDeleteDialog(
         containerColor = Color.White,
         onDismissRequest = onDismiss,
         icon = {
-            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = Color(0xFFDC2626))
+            Icon(AppIcons.DeleteOutline, contentDescription = null, tint = Color(0xFFDC2626))
         },
         title = { Text(title, fontWeight = FontWeight.SemiBold, color = Slate900) },
         text = { Text(message, fontSize = 13.sp, color = Slate700) },
@@ -365,7 +362,7 @@ internal fun ImagePreviewDialog(
             ) {
                 Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Tutup", tint = Slate700)
+                    Icon(AppIcons.Close, contentDescription = "Tutup", tint = Slate700)
                 }
             }
             Box(
@@ -376,10 +373,11 @@ internal fun ImagePreviewDialog(
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFF0F172A))
             ) {
-                AsyncImage(
-                    model = uri,
+                LocalUriImage(
+                    uri = uri,
                     contentDescription = title,
                     contentScale = ContentScale.Fit,
+                    maxDim = 1024,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)
                 )
             }
@@ -396,7 +394,7 @@ internal fun ImagePreviewDialog(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(AppIcons.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Hapus", fontSize = 12.sp)
                 }
@@ -409,7 +407,7 @@ internal fun ImagePreviewDialog(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(AppIcons.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Ganti Foto", fontSize = 12.sp)
                 }

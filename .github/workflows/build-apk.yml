@@ -35,13 +35,13 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Build Debug APK
+      - name: Build Optimized APK
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: gradle assembleDebug --stacktrace
+        run: gradle assembleRelease --stacktrace
 
       - name: Upload HardiskQuu APK
         uses: actions/upload-artifact@v4
         with:
-          name: HardiskQuu-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: HardiskQuu-apk
+          path: app/build/outputs/apk/release/app-release.apk
