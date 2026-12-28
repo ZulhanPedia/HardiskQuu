@@ -9,9 +9,17 @@ import android.net.Uri
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -24,8 +32,13 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.util.UUID
 
 private fun strokeIcon(name: String, block: PathBuilder.() -> Unit): ImageVector {
     return ImageVector.Builder(
@@ -301,14 +314,112 @@ private object BitmapCache {
     }
 }
 
+private fun openImageStream(context: Context, uriString: String): InputStream? {
+    val trimmed = uriString.trim()
+    if (trimmed.isBlank()) return null
+    val uri = Uri.parse(trimmed)
+    return when {
+        uri.scheme == "file" -> {
+            val path = uri.path ?: return null
+            val f = File(path)
+            if (f.exists()) f.inputStream() else null
+        }
+        trimmed.startsWith("/") -> {
+            val f = File(trimmed)
+            if (f.exists()) f.inputStream() else null
+        }
+        else -> context.contentResolver.openInputStream(uri)
+    }
+}
+
+internal fun saveImageLocally(context: Context, uri: Uri, prefix: String, maxDim: Int = 1440): String? {
+    val mediaDir = File(context.filesDir, "media").apply { mkdirs() }
+    if (uri.scheme == "file") {
+        val existingPath = uri.path
+        if (!existingPath.isNullOrBlank() && existingPath.startsWith(mediaDir.absolutePath) && File(existingPath).exists()) {
+            return uri.toString()
+        }
+    }
+    return runCatching {
+        val destFile = File(mediaDir, "${prefix}_${UUID.randomUUID()}.jpg")
+        val uriStr = uri.toString()
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        openImageStream(context, uriStr)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            var sample = 1
+            val largest = maxOf(bounds.outWidth, bounds.outHeight)
+            while (largest / sample > maxDim * 2) sample *= 2
+
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val raw = openImageStream(context, uriStr)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            if (raw != null) {
+                val rotation = runCatching {
+                    openImageStream(context, uriStr)?.use { stream ->
+                        when (ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                            else -> 0f
+                        }
+                    } ?: 0f
+                }.getOrDefault(0f)
+
+                val rotated = if (rotation != 0f) {
+                    val m = Matrix().apply { postRotate(rotation) }
+                    Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true).also {
+                        if (it !== raw) raw.recycle()
+                    }
+                } else raw
+
+                val curMax = maxOf(rotated.width, rotated.height)
+                val finalBmp = if (curMax > maxDim) {
+                    val ratio = maxDim.toFloat() / curMax.toFloat()
+                    val tw = (rotated.width * ratio).toInt().coerceAtLeast(1)
+                    val th = (rotated.height * ratio).toInt().coerceAtLeast(1)
+                    Bitmap.createScaledBitmap(rotated, tw, th, true).also {
+                        if (it !== rotated) rotated.recycle()
+                    }
+                } else rotated
+
+                FileOutputStream(destFile).use { out ->
+                    finalBmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                }
+                finalBmp.recycle()
+                return Uri.fromFile(destFile).toString()
+            }
+        }
+
+        // Fallback: salin stream mentah jika decode bitmap gagal
+        openImageStream(context, uriStr)?.use { input ->
+            FileOutputStream(destFile).use { output -> input.copyTo(output) }
+        } ?: return null
+        Uri.fromFile(destFile).toString()
+    }.getOrNull()
+}
+
+internal fun deleteLocalImageIfOwned(context: Context, uriString: String) {
+    if (uriString.isBlank()) return
+    runCatching {
+        val mediaDir = File(context.filesDir, "media").absolutePath
+        val uri = Uri.parse(uriString)
+        val path = if (uri.scheme == "file") uri.path else if (uriString.startsWith("/")) uriString else null
+        if (!path.isNullOrBlank() && path.startsWith(mediaDir)) {
+            File(path).delete()
+        }
+    }
+}
+
 private fun decodeSampledBitmap(context: Context, uriString: String, maxDim: Int): Bitmap? {
     val cacheKey = "$uriString|$maxDim"
     BitmapCache.get(cacheKey)?.let { if (!it.isRecycled) return it }
 
     return runCatching {
-        val uri = Uri.parse(uriString)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use {
+        openImageStream(context, uriString)?.use {
             BitmapFactory.decodeStream(it, null, bounds)
         }
         val origW = bounds.outWidth
@@ -325,12 +436,12 @@ private fun decodeSampledBitmap(context: Context, uriString: String, maxDim: Int
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.RGB_565
         }
-        val raw = context.contentResolver.openInputStream(uri)?.use {
+        val raw = openImageStream(context, uriString)?.use {
             BitmapFactory.decodeStream(it, null, decodeOpts)
         } ?: return null
 
         val rotation = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
+            openImageStream(context, uriString)?.use { stream ->
                 when (ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
                     ExifInterface.ORIENTATION_ROTATE_90 -> 90f
                     ExifInterface.ORIENTATION_ROTATE_180 -> 180f
@@ -362,12 +473,15 @@ internal fun LocalUriImage(
 ) {
     val context = LocalContext.current
     var bitmap by remember(uri, maxDim) { mutableStateOf(BitmapCache.get("$uri|$maxDim")) }
+    var loadFailed by remember(uri, maxDim) { mutableStateOf(false) }
 
     LaunchedEffect(uri, maxDim) {
         if (uri.isNotBlank() && bitmap == null) {
-            bitmap = withContext(Dispatchers.IO) {
+            val decoded = withContext(Dispatchers.IO) {
                 decodeSampledBitmap(context, uri, maxDim)
             }
+            bitmap = decoded
+            loadFailed = decoded == null
         }
     }
 
@@ -379,6 +493,16 @@ internal fun LocalUriImage(
             contentScale = contentScale,
             modifier = modifier
         )
+    } else if (loadFailed) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = modifier.fillMaxSize().background(Color(0xFFF1F5F9))
+        ) {
+            Icon(AppIcons.Image, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(18.dp))
+            Spacer(Modifier.height(2.dp))
+            Text("Unggah ulang", fontSize = 9.sp, color = Color(0xFF64748B))
+        }
     } else {
         Box(modifier = modifier.fillMaxSize().background(Color(0xFFF1F5F9)))
     }

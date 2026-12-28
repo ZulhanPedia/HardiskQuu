@@ -35,8 +35,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zulhanpedia.hardiskquu.data.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -103,6 +105,7 @@ fun HomeScreen(repository: DiskRepository) {
     var previewMedia by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
     var snackbarIsError by remember { mutableStateOf(false) }
     var isSyncingSheets by remember { mutableStateOf(false) }
+    var syncError by remember { mutableStateOf("") }
     var pendingSync by remember { mutableStateOf<Pair<List<HardDisk>, AppSettings>?>(null) }
 
     val activeDisk = disks.find { it.id == activeSheetId }
@@ -153,17 +156,21 @@ fun HomeScreen(repository: DiskRepository) {
             return
         }
         isSyncingSheets = true
+        syncError = ""
         scope.launch {
             val res = SheetsSyncService.syncAllDisks(targetDisks, targetSettings)
             isSyncingSheets = false
             res.onSuccess {
                 val stamp = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
                 lastSyncedAt = stamp
+                syncError = ""
                 repository.saveLastSyncedAt(stamp)
                 notify(if (isAuto) "Auto-sync: tersimpan di Google Sheets." else it, false)
             }.onFailure {
+                val errMsg = it.message ?: "Gagal sync ke Google Sheets."
+                syncError = errMsg
                 notify(
-                    (if (isAuto) "Auto-sync gagal: " else "") + (it.message ?: "Gagal sync ke Google Sheets."),
+                    (if (isAuto) "Auto-sync gagal: " else "") + errMsg,
                     true
                 )
             }
@@ -190,16 +197,38 @@ fun HomeScreen(repository: DiskRepository) {
     }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null && activeDisk != null) {
-            persist(disks.map { if (it.id == activeDisk.id) it.copy(drivePhotoUri = uri.toString()) else it })
-            notify("Foto hardisk diperbarui.")
+        val diskSnapshot = activeDisk
+        if (uri != null && diskSnapshot != null) {
+            scope.launch {
+                val savedUri = withContext(Dispatchers.IO) { saveImageLocally(context, uri, "drive") }
+                if (savedUri != null) {
+                    if (diskSnapshot.drivePhotoUri.isNotBlank() && diskSnapshot.drivePhotoUri != savedUri) {
+                        deleteLocalImageIfOwned(context, diskSnapshot.drivePhotoUri)
+                    }
+                    persist(disks.map { if (it.id == diskSnapshot.id) it.copy(drivePhotoUri = savedUri) else it })
+                    notify("Foto hardisk tersimpan permanen.")
+                } else {
+                    notify("Gagal menyimpan foto hardisk.", true)
+                }
+            }
         }
     }
 
     val screenshotPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null && activeDisk != null) {
-            persist(disks.map { if (it.id == activeDisk.id) it.copy(screenshotUri = uri.toString()) else it })
-            notify("Screenshot isi folder diperbarui.")
+        val diskSnapshot = activeDisk
+        if (uri != null && diskSnapshot != null) {
+            scope.launch {
+                val savedUri = withContext(Dispatchers.IO) { saveImageLocally(context, uri, "shot") }
+                if (savedUri != null) {
+                    if (diskSnapshot.screenshotUri.isNotBlank() && diskSnapshot.screenshotUri != savedUri) {
+                        deleteLocalImageIfOwned(context, diskSnapshot.screenshotUri)
+                    }
+                    persist(disks.map { if (it.id == diskSnapshot.id) it.copy(screenshotUri = savedUri) else it })
+                    notify("Screenshot isi folder tersimpan permanen.")
+                } else {
+                    notify("Gagal menyimpan screenshot.", true)
+                }
+            }
         }
     }
 
@@ -355,47 +384,65 @@ fun HomeScreen(repository: DiskRepository) {
                         newId
                     },
                     onSaveResult = { targetId, targetParentId, customName, res, shotUri, driveUri ->
-                        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                        if (targetId == "NEW" || disks.none { it.id == targetId }) {
-                            val newId = "hdd-${UUID.randomUUID()}"
-                            val newName = customName.trim()
-                                .ifBlank { res.detectedDriveName }
-                                .ifBlank { "Hardisk-${disks.size + 1}" }
-                            val created = HardDisk(
-                                id = newId,
-                                name = newName,
-                                sheetName = newName.replace(Regex("[^A-Za-z0-9_]"), "_").take(28),
-                                brand = res.detectedBrand,
-                                capacity = res.detectedCapacity,
-                                screenshotUri = shotUri?.toString() ?: "",
-                                drivePhotoUri = driveUri?.toString() ?: "",
-                                folders = res.folders.map { it.copy(parentId = "") },
-                                updatedAt = today
-                            )
-                            persist(disks + created)
-                            activeSheetId = newId
-                            currentFolderId = ""
-                            notify("Sheet '$newName' dibuat dengan ${res.folders.size} folder.")
-                        } else {
-                            val scopedFolders = res.folders.map { it.copy(parentId = targetParentId) }
-                            val destDisk = disks.find { it.id == targetId }
-                            val destPath = destDisk?.let { buildFolderPath(it.folders, targetParentId) }.orEmpty()
-                            persist(disks.map {
-                                if (it.id == targetId) it.copy(
-                                    brand = it.brand.ifBlank { res.detectedBrand },
-                                    capacity = it.capacity.ifBlank { res.detectedCapacity },
-                                    screenshotUri = shotUri?.toString() ?: it.screenshotUri,
-                                    drivePhotoUri = driveUri?.toString() ?: it.drivePhotoUri,
-                                    folders = it.folders + scopedFolders,
-                                    updatedAt = today
-                                ) else it
-                            })
-                            activeSheetId = targetId
-                            currentFolderId = targetParentId
-                            val label = if (destPath.isNotBlank()) " ke '$destPath'" else ""
-                            notify("${scopedFolders.size} folder ditambahkan$label.")
-                        }
+                        val pickedShot = shotUri
+                        val pickedDrive = driveUri
                         currentTab = AppTab.CATALOG
+                        scope.launch {
+                            val savedShot = if (pickedShot != null) {
+                                withContext(Dispatchers.IO) { saveImageLocally(context, pickedShot, "shot") }.orEmpty()
+                            } else ""
+                            val savedDrive = if (pickedDrive != null) {
+                                withContext(Dispatchers.IO) { saveImageLocally(context, pickedDrive, "drive") }.orEmpty()
+                            } else ""
+                            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                            if (targetId == "NEW" || disks.none { it.id == targetId }) {
+                                val newId = "hdd-${UUID.randomUUID()}"
+                                val newName = customName.trim()
+                                    .ifBlank { res.detectedDriveName }
+                                    .ifBlank { "Hardisk-${disks.size + 1}" }
+                                val created = HardDisk(
+                                    id = newId,
+                                    name = newName,
+                                    sheetName = newName.replace(Regex("[^A-Za-z0-9_]"), "_").take(28),
+                                    brand = res.detectedBrand,
+                                    capacity = res.detectedCapacity,
+                                    screenshotUri = savedShot,
+                                    drivePhotoUri = savedDrive,
+                                    folders = res.folders.map { it.copy(parentId = "") },
+                                    updatedAt = today
+                                )
+                                persist(disks + created)
+                                activeSheetId = newId
+                                currentFolderId = ""
+                                notify("Sheet '$newName' dibuat dengan ${res.folders.size} folder.")
+                            } else {
+                                val scopedFolders = res.folders.map { it.copy(parentId = targetParentId) }
+                                val destDisk = disks.find { it.id == targetId }
+                                val destPath = destDisk?.let { buildFolderPath(it.folders, targetParentId) }.orEmpty()
+                                if (destDisk != null) {
+                                    if (savedShot.isNotBlank() && destDisk.screenshotUri.isNotBlank() && destDisk.screenshotUri != savedShot) {
+                                        deleteLocalImageIfOwned(context, destDisk.screenshotUri)
+                                    }
+                                    if (savedDrive.isNotBlank() && destDisk.drivePhotoUri.isNotBlank() && destDisk.drivePhotoUri != savedDrive) {
+                                        deleteLocalImageIfOwned(context, destDisk.drivePhotoUri)
+                                    }
+                                }
+                                persist(disks.map {
+                                    if (it.id == targetId) it.copy(
+                                        brand = it.brand.ifBlank { res.detectedBrand },
+                                        capacity = it.capacity.ifBlank { res.detectedCapacity },
+                                        screenshotUri = savedShot.ifBlank { it.screenshotUri },
+                                        drivePhotoUri = savedDrive.ifBlank { it.drivePhotoUri },
+                                        folders = it.folders + scopedFolders,
+                                        updatedAt = today
+                                    ) else it
+                                })
+                                activeSheetId = targetId
+                                currentFolderId = targetParentId
+                                val label = if (destPath.isNotBlank()) " ke '$destPath'" else ""
+                                notify("${scopedFolders.size} folder ditambahkan$label.")
+                            }
+                        }
                     }
                 )
 
@@ -403,6 +450,7 @@ fun HomeScreen(repository: DiskRepository) {
                     disks = disks,
                     settings = settings,
                     isSyncing = isSyncingSheets,
+                    syncError = syncError,
                     lastSyncedAt = lastSyncedAt,
                     onExportJson = { repository.exportDisksJson() },
                     onNotify = { m, e -> notify(m, e) },
@@ -504,6 +552,8 @@ fun HomeScreen(repository: DiskRepository) {
             message = "Sheet '${target.name}' beserta ${target.folders.size} folder di dalamnya akan dihapus dari katalog.",
             onDismiss = { confirmDeleteDisk = null },
             onConfirm = {
+                deleteLocalImageIfOwned(context, target.drivePhotoUri)
+                deleteLocalImageIfOwned(context, target.screenshotUri)
                 val next = disks.filterNot { it.id == target.id }
                 persist(next)
                 activeSheetId = "ALL"
@@ -554,6 +604,8 @@ fun HomeScreen(repository: DiskRepository) {
             },
             onRemove = {
                 if (activeDisk != null) {
+                    val oldUri = if (isPhoto) activeDisk.drivePhotoUri else activeDisk.screenshotUri
+                    deleteLocalImageIfOwned(context, oldUri)
                     persist(disks.map {
                         if (it.id != activeDisk.id) it else {
                             if (isPhoto) it.copy(drivePhotoUri = "") else it.copy(screenshotUri = "")

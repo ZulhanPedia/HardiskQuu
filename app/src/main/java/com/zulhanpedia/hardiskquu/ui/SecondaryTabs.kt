@@ -402,6 +402,7 @@ internal fun SpreadsheetSettingsTab(
     disks: List<HardDisk>,
     settings: AppSettings,
     isSyncing: Boolean,
+    syncError: String,
     lastSyncedAt: String,
     onExportJson: () -> String,
     onNotify: (String, Boolean) -> Unit,
@@ -446,25 +447,7 @@ internal fun SpreadsheetSettingsTab(
             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp)
     ) {
         Text("Pengaturan Spreadsheet & AI", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Slate900)
-        Text("Simpan Gemini API Key dan atur URL Google Sheets Anda.", fontSize = 13.sp, color = Slate500)
-
-        Button(
-            enabled = !isSyncing,
-            onClick = onSyncSheets,
-            shape = RoundedCornerShape(8.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            if (isSyncing) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                Spacer(Modifier.width(8.dp))
-                Text("Mengirim ke Google Sheets...")
-            } else {
-                Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Kirim ${disks.size} Sheet ke Google Sheets")
-            }
-        }
+        Text("Simpan Gemini API Key dan atur koneksi Google Sheets. Semua perubahan tersimpan & terkirim otomatis.", fontSize = 13.sp, color = Slate500)
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -472,25 +455,69 @@ internal fun SpreadsheetSettingsTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color.White)
-                .border(1.dp, BorderColor, RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 9.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    if (lastSyncedAt.isNotBlank()) AppIcons.CloudDone else AppIcons.CloudQueue,
-                    contentDescription = null,
-                    tint = if (lastSyncedAt.isNotBlank()) Emerald600 else Slate400,
-                    modifier = Modifier.size(16.dp)
+                .background(
+                    when {
+                        isSyncing -> Color(0xFFECFDF5)
+                        syncError.isNotBlank() -> Color(0xFFFEF2F2)
+                        else -> Color.White
+                    }
                 )
+                .border(
+                    1.dp,
+                    when {
+                        isSyncing -> Color(0xFFA7F3D0)
+                        syncError.isNotBlank() -> Color(0xFFFECACA)
+                        else -> BorderColor
+                    },
+                    RoundedCornerShape(10.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                when {
+                    isSyncing -> {
+                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = Emerald600)
+                    }
+                    syncError.isNotBlank() -> {
+                        Icon(AppIcons.Close, contentDescription = null, tint = Color(0xFFDC2626), modifier = Modifier.size(16.dp))
+                    }
+                    lastSyncedAt.isNotBlank() -> {
+                        Icon(AppIcons.CloudDone, contentDescription = null, tint = Emerald600, modifier = Modifier.size(16.dp))
+                    }
+                    else -> {
+                        Icon(AppIcons.CloudQueue, contentDescription = null, tint = Slate400, modifier = Modifier.size(16.dp))
+                    }
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (lastSyncedAt.isNotBlank()) "Terakhir sync: $lastSyncedAt" else "Belum pernah disinkronkan",
+                    when {
+                        isSyncing -> "Sedang menyinkronkan otomatis..."
+                        syncError.isNotBlank() -> "Gagal sync: $syncError"
+                        lastSyncedAt.isNotBlank() -> "Tersinkron otomatis: $lastSyncedAt"
+                        else -> "Belum pernah disinkronkan"
+                    },
                     fontSize = 12.sp,
-                    color = if (lastSyncedAt.isNotBlank()) Slate700 else Slate500
+                    color = when {
+                        isSyncing -> Emerald700
+                        syncError.isNotBlank() -> Color(0xFFB91C1C)
+                        lastSyncedAt.isNotBlank() -> Slate700
+                        else -> Slate500
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text("${disks.size} HD · $totalFolders folder", fontSize = 11.sp, color = Slate500)
+            Spacer(Modifier.width(8.dp))
+            if (syncError.isNotBlank() && !isSyncing) {
+                TextButton(
+                    onClick = onSyncSheets,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    Text("Coba Lagi", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB91C1C))
+                }
+            } else {
+                Text("${disks.size} HD · $totalFolders folder", fontSize = 11.sp, color = Slate500)
+            }
         }
 
         Column(
@@ -547,7 +574,7 @@ internal fun SpreadsheetSettingsTab(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Auto-kirim ke Google Sheets", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
                     Text(
-                        if (autoSync) "Aktif: setiap tambah/ubah/hapus langsung dikirim." else "Nonaktif: kirim manual lewat tombol hijau di atas.",
+                        if (autoSync) "Aktif: setiap tambah/ubah/hapus langsung dikirim." else "Nonaktif: perubahan tidak dikirim otomatis.",
                         fontSize = 11.sp,
                         color = if (autoSync) Emerald700 else Slate500
                     )
@@ -557,6 +584,18 @@ internal fun SpreadsheetSettingsTab(
                     onCheckedChange = { autoSync = it },
                     colors = SwitchDefaults.colors(checkedTrackColor = Emerald600)
                 )
+            }
+            if (!autoSync) {
+                OutlinedButton(
+                    enabled = !isSyncing,
+                    onClick = onSyncSheets,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isSyncing) "Mengirim..." else "Kirim Manual Sekarang", fontSize = 12.sp)
+                }
             }
             OutlinedTextField(sheetName, { sheetName = it }, label = { Text("Nama Database") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
