@@ -41,6 +41,16 @@ class DiskRepository(private val context: Context) {
             .apply()
     }
 
+    fun loadLastSyncedAt(): String = prefs.getString("lastSyncedAt", "") ?: ""
+
+    fun saveLastSyncedAt(value: String) {
+        prefs.edit().putString("lastSyncedAt", value).apply()
+    }
+
+    fun exportDisksJson(): String {
+        return if (dataFile.exists()) dataFile.readText() else "[]"
+    }
+
     fun loadDisks(): List<HardDisk> {
         val raw = if (dataFile.exists()) {
             dataFile.readText()

@@ -5,9 +5,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -18,10 +20,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zulhanpedia.hardiskquu.BuildConfig
@@ -52,7 +57,15 @@ internal fun ScanTab(
     var newSheetName by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var scanResult by remember { mutableStateOf<ScanResult?>(null) }
+    var selectedFolderIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var reviewDriveName by remember { mutableStateOf("") }
 
+    LaunchedEffect(defaultTargetId, defaultParentFolderId) {
+        if (scanResult == null) {
+            targetId = defaultTargetId
+            targetParentFolderId = defaultParentFolderId
+        }
+    }
     LaunchedEffect(disks) {
         if (targetId != "NEW" && disks.none { it.id == targetId }) {
             targetId = disks.firstOrNull()?.id ?: "NEW"
@@ -72,7 +85,10 @@ internal fun ScanTab(
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp)
     ) {
         Text("Scan Foto & Screenshot AI", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Slate900)
         Text("Unggah screenshot daftar folder dan foto hardisk, Gemini AI otomatis membaca nama foldernya.", fontSize = 13.sp, color = Slate500)
@@ -104,8 +120,40 @@ internal fun ScanTab(
                 .padding(14.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                MediaCard("1. Screenshot Folder", shotUri?.toString() ?: "", false, { pickShot.launch("image/*") }, Modifier.weight(1f))
-                MediaCard("2. Foto Hardisk", driveUri?.toString() ?: "", true, { pickDrive.launch("image/*") }, Modifier.weight(1f))
+                Box(modifier = Modifier.weight(1f)) {
+                    MediaCard("1. Screenshot Folder", shotUri?.toString() ?: "", false, { pickShot.launch("image/*") }, Modifier.fillMaxWidth())
+                    if (shotUri != null) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 24.dp, end = 4.dp)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Slate900.copy(alpha = 0.8f))
+                                .clickable { shotUri = null }
+                        ) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Hapus screenshot", tint = Color.White, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    MediaCard("2. Foto Hardisk", driveUri?.toString() ?: "", true, { pickDrive.launch("image/*") }, Modifier.fillMaxWidth())
+                    if (driveUri != null) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 24.dp, end = 4.dp)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Slate900.copy(alpha = 0.8f))
+                                .clickable { driveUri = null }
+                        ) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Hapus foto", tint = Color.White, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
             }
 
             Spacer(Modifier.height(12.dp))
@@ -204,7 +252,7 @@ internal fun ScanTab(
                                 selectedContainerColor = Color(0xFFECFDF5),
                                 selectedLabelColor = Emerald700
                             ),
-                            label = { Text(fullPath.ifBlank { folder.name }, fontSize = 12.sp) }
+                            label = { Text(fullPath.ifBlank { folder.name }, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         )
                     }
                 }
@@ -220,6 +268,8 @@ internal fun ScanTab(
                         loading = false
                         res.onSuccess {
                             scanResult = it
+                            selectedFolderIds = it.folders.map { f -> f.id }.toSet()
+                            reviewDriveName = newSheetName.ifBlank { it.detectedDriveName }
                             onNotify("${it.folders.size} folder berhasil dibaca dari gambar.", false)
                         }.onFailure {
                             onNotify(it.message ?: "Gagal memindai screenshot.", true)
@@ -245,6 +295,9 @@ internal fun ScanTab(
         }
 
         scanResult?.let { result ->
+            val checkedFolders = result.folders.filter { it.id in selectedFolderIds }
+            val allChecked = result.folders.isNotEmpty() && selectedFolderIds.size == result.folders.size
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -255,27 +308,88 @@ internal fun ScanTab(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth().padding(14.dp)
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp)
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Hasil Pembacaan (${result.folders.size} folder)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+                        Text("Hasil Pembacaan (${checkedFolders.size}/${result.folders.size})", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+                        val infoMeta = listOf(result.detectedBrand, result.detectedCapacity).filter { it.isNotBlank() }.joinToString(" · ")
+                        if (infoMeta.isNotBlank()) Text("Terdeteksi: $infoMeta", fontSize = 11.sp, color = Emerald700, fontWeight = FontWeight.Medium)
                         if (result.summary.isNotBlank()) Text(result.summary, fontSize = 12.sp, color = Slate500)
                     }
                     Button(
-                        onClick = { onSaveResult(targetId, targetParentFolderId, newSheetName, result, shotUri, driveUri) },
+                        enabled = checkedFolders.isNotEmpty(),
+                        onClick = {
+                            val filteredResult = result.copy(folders = checkedFolders)
+                            onSaveResult(
+                                targetId,
+                                targetParentFolderId,
+                                if (targetId == "NEW") reviewDriveName else newSheetName,
+                                filteredResult,
+                                shotUri,
+                                driveUri
+                            )
+                            scanResult = null
+                            selectedFolderIds = emptySet()
+                            shotUri = null
+                            driveUri = null
+                            newSheetName = ""
+                            reviewDriveName = ""
+                        },
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Slate900)
-                    ) { Text("Simpan", fontSize = 12.sp) }
+                    ) { Text("Simpan (${checkedFolders.size})", fontSize = 12.sp) }
+                }
+
+                if (targetId == "NEW") {
+                    OutlinedTextField(
+                        value = reviewDriveName,
+                        onValueChange = { reviewDriveName = it },
+                        label = { Text("Nama Hardisk Baru") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth().background(RowAlt).padding(horizontal = 14.dp, vertical = 4.dp)
+                ) {
+                    Text("Pilih folder yang ingin disimpan:", fontSize = 11.sp, color = Slate500)
+                    TextButton(
+                        onClick = {
+                            selectedFolderIds = if (allChecked) emptySet() else result.folders.map { it.id }.toSet()
+                        },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                    ) {
+                        Text(if (allChecked) "Kosongkan" else "Pilih Semua", fontSize = 11.sp, color = Emerald700, fontWeight = FontWeight.SemiBold)
+                    }
                 }
                 HorizontalDivider(color = BorderColor)
+
                 result.folders.forEachIndexed { idx, f ->
+                    val checked = f.id in selectedFolderIds
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().background(if (idx % 2 == 1) RowAlt else Color.White).padding(horizontal = 14.dp, vertical = 9.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (idx % 2 == 1) RowAlt else Color.White)
+                            .clickable {
+                                selectedFolderIds = if (checked) selectedFolderIds - f.id else selectedFolderIds + f.id
+                            }
+                            .padding(start = 6.dp, end = 14.dp, top = 4.dp, bottom = 4.dp)
                     ) {
-                        Icon(Icons.Outlined.Folder, contentDescription = null, tint = Emerald600, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(f.name, fontSize = 13.sp, color = Slate900, modifier = Modifier.weight(1f))
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = {
+                                selectedFolderIds = if (it) selectedFolderIds + f.id else selectedFolderIds - f.id
+                            },
+                            colors = CheckboxDefaults.colors(checkedColor = Emerald600)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(f.name, fontSize = 13.sp, color = if (checked) Slate900 else Slate400, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (f.sizeText.isNotBlank()) Text(f.sizeText, fontSize = 11.sp, color = Slate500)
+                        }
                         Text(f.category, fontSize = 11.sp, color = Slate500)
                     }
                     HorizontalDivider(color = BorderColor)
@@ -290,9 +404,14 @@ internal fun SpreadsheetSettingsTab(
     disks: List<HardDisk>,
     settings: AppSettings,
     isSyncing: Boolean,
+    lastSyncedAt: String,
+    onExportJson: () -> String,
+    onNotify: (String, Boolean) -> Unit,
     onSaveSettings: (AppSettings) -> Unit,
     onSyncSheets: () -> Unit
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var apiKey by remember { mutableStateOf(settings.geminiApiKey) }
     var geminiModel by remember { mutableStateOf(settings.geminiModel) }
@@ -306,12 +425,17 @@ internal fun SpreadsheetSettingsTab(
     var justSaved by remember { mutableStateOf(false) }
     var lastSavedTime by remember { mutableStateOf<String?>(null) }
 
+    val totalFolders = disks.sumOf { it.folders.size }
+    val normalizedSheetId = extractSpreadsheetId(sheetId)
+    val sheetIdExtractedFromUrl = sheetId.contains("/spreadsheets/d/")
+    val webhookInvalid = webhook.isNotBlank() && !webhook.trim().startsWith("https://script.google.com/macros/s/")
+
     val hasUnsavedChanges =
         apiKey.trim() != settings.geminiApiKey.trim() ||
             geminiModel != settings.geminiModel ||
             autoSync != settings.autoSyncSheets ||
             sheetName.trim() != settings.spreadsheetName.trim() ||
-            sheetId.trim() != settings.spreadsheetId.trim() ||
+            normalizedSheetId != settings.spreadsheetId.trim() ||
             webhook.trim() != settings.webhookUrl.trim() ||
             prefix.trim() != settings.sheetNamePrefix.trim() ||
             prompt.trim() != settings.geminiCustomPrompt.trim()
@@ -342,6 +466,33 @@ internal fun SpreadsheetSettingsTab(
                 Spacer(Modifier.width(8.dp))
                 Text("Kirim ${disks.size} Sheet ke Google Sheets")
             }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White)
+                .border(1.dp, BorderColor, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (lastSyncedAt.isNotBlank()) Icons.Outlined.CloudDone else Icons.Outlined.CloudQueue,
+                    contentDescription = null,
+                    tint = if (lastSyncedAt.isNotBlank()) Emerald600 else Slate400,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (lastSyncedAt.isNotBlank()) "Terakhir sync: $lastSyncedAt" else "Belum pernah disinkronkan",
+                    fontSize = 12.sp,
+                    color = if (lastSyncedAt.isNotBlank()) Slate700 else Slate500
+                )
+            }
+            Text("${disks.size} HD · $totalFolders folder", fontSize = 11.sp, color = Slate500)
         }
 
         Column(
@@ -410,21 +561,42 @@ internal fun SpreadsheetSettingsTab(
                 )
             }
             OutlinedTextField(sheetName, { sheetName = it }, label = { Text("Nama Database") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(sheetId, { sheetId = it }, label = { Text("Google Sheet ID (opsional, ID saja)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(webhook, { webhook = it }, label = { Text("URL Web App Apps Script") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = sheetId,
+                onValueChange = { sheetId = it },
+                label = { Text("Google Sheet ID (atau tempel link)") },
+                supportingText = if (sheetIdExtractedFromUrl) {
+                    { Text("ID otomatis diambil: $normalizedSheetId", color = Emerald700, fontSize = 11.sp) }
+                } else null,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = webhook,
+                onValueChange = { webhook = it },
+                label = { Text("URL Web App Apps Script") },
+                isError = webhookInvalid,
+                supportingText = if (webhookInvalid) {
+                    { Text("URL harus diawali https://script.google.com/macros/s/...", fontSize = 11.sp) }
+                } else null,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
             OutlinedTextField(prefix, { prefix = it }, label = { Text("Awalan Nama Sheet") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(prompt, { prompt = it }, label = { Text("Aturan Gemini Penamaan Folder") }, maxLines = 3, modifier = Modifier.fillMaxWidth())
 
             Spacer(Modifier.height(4.dp))
             Button(
                 onClick = {
+                    val cleanSheetId = extractSpreadsheetId(sheetId)
+                    sheetId = cleanSheetId
                     onSaveSettings(
                         settings.copy(
                             geminiApiKey = apiKey.trim(),
                             geminiModel = geminiModel,
                             autoSyncSheets = autoSync,
                             spreadsheetName = sheetName.trim(),
-                            spreadsheetId = sheetId.trim(),
+                            spreadsheetId = cleanSheetId,
                             webhookUrl = webhook.trim(),
                             sheetNamePrefix = prefix.trim(),
                             geminiCustomPrompt = prompt.trim()
@@ -477,6 +649,44 @@ internal fun SpreadsheetSettingsTab(
                     color = Color(0xFFB45309),
                     fontWeight = FontWeight.Medium
                 )
+            }
+        }
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
+                .padding(14.dp)
+        ) {
+            Text("Backup Data Lokal (Offline)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+            Text("Salin atau bagikan cadangan JSON seluruh hardisk & folder sebagai jaga-jaga.", fontSize = 11.sp, color = Slate500)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(onExportJson()))
+                        onNotify("Backup JSON disalin ke clipboard.", false)
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Salin JSON", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        sharePlainText(context, "Backup HardiskQuu JSON", onExportJson())
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Bagikan", fontSize = 12.sp)
+                }
             }
         }
     }
