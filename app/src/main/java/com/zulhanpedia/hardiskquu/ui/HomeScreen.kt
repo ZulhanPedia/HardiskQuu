@@ -89,6 +89,7 @@ fun HomeScreen(
     initialTab: String = "",
     initialDiskId: String = "",
     initialFolderId: String = "",
+    initialHighlightFolderId: String = "",
     launchNonce: Int = 0
 ) {
     val context = LocalContext.current
@@ -106,6 +107,7 @@ fun HomeScreen(
     var lastSyncedAt by remember { mutableStateOf(repository.loadLastSyncedAt()) }
     var activeSheetId by remember { mutableStateOf("ALL") }
     var currentFolderId by remember { mutableStateOf("") }
+    var highlightedFolderId by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("") }
     var showAddDisk by remember { mutableStateOf(false) }
     var editingDisk by remember { mutableStateOf<HardDisk?>(null) }
@@ -133,6 +135,7 @@ fun HomeScreen(
             if (initialDiskId.isNotBlank() && disks.any { it.id == initialDiskId }) {
                 activeSheetId = initialDiskId
                 currentFolderId = initialFolderId
+                highlightedFolderId = initialHighlightFolderId
                 searchQuery = ""
             }
         }
@@ -154,9 +157,11 @@ fun HomeScreen(
                 currentTab = AppTab.CATALOG
             }
             currentFolderId.isNotBlank() -> {
+                highlightedFolderId = ""
                 currentFolderId = activeDisk?.folders?.find { it.id == currentFolderId }?.parentId ?: ""
             }
             activeSheetId != "ALL" -> {
+                highlightedFolderId = ""
                 activeSheetId = "ALL"
             }
         }
@@ -415,6 +420,7 @@ fun HomeScreen(
                     activeSheetId = activeSheetId,
                     currentFolderId = currentFolderId,
                     activeDisk = activeDisk,
+                    highlightedFolderId = highlightedFolderId,
                     searchQuery = searchQuery,
                     lastSyncedAt = lastSyncedAt,
                     onSearchChange = { searchQuery = it },
@@ -422,11 +428,13 @@ fun HomeScreen(
                         focusManager.clearFocus()
                         activeSheetId = id
                         currentFolderId = ""
+                        highlightedFolderId = ""
                     },
-                    onOpenFolder = { diskId, folderId ->
+                    onOpenFolder = { diskId, folderId, highlightId ->
                         focusManager.clearFocus()
                         activeSheetId = diskId
                         currentFolderId = folderId
+                        highlightedFolderId = highlightId
                     },
                     onAddDisk = { editingDisk = null; showAddDisk = true },
                     onEditDisk = { d -> editingDisk = d; showAddDisk = true },
@@ -851,11 +859,12 @@ private fun CatalogTab(
     activeSheetId: String,
     currentFolderId: String,
     activeDisk: HardDisk?,
+    highlightedFolderId: String,
     searchQuery: String,
     lastSyncedAt: String,
     onSearchChange: (String) -> Unit,
     onSelectSheet: (String) -> Unit,
-    onOpenFolder: (String, String) -> Unit,
+    onOpenFolder: (String, String, String) -> Unit,
     onAddDisk: () -> Unit,
     onEditDisk: (HardDisk) -> Unit,
     onRequestDeleteDisk: (HardDisk) -> Unit,
@@ -1068,7 +1077,7 @@ private fun CatalogTab(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
-                                            onOpenFolder(disk.id, folder.parentId)
+                                            onOpenFolder(disk.id, folder.parentId, folder.id)
                                             onSearchChange("")
                                         }
                                         .padding(horizontal = 14.dp, vertical = 11.dp)
@@ -1106,6 +1115,7 @@ private fun CatalogTab(
                 ActiveDiskSheetBody(
                     activeDisk = activeDisk,
                     currentFolderId = currentFolderId,
+                    highlightedFolderId = highlightedFolderId,
                     quickFolder = quickFolder,
                     quickSize = quickSize,
                     onQuickFolderChange = { quickFolder = it },
@@ -1117,7 +1127,7 @@ private fun CatalogTab(
                             quickSize = ""
                         }
                     },
-                    onOpenFolder = { fid -> onOpenFolder(activeDisk.id, fid) },
+                    onOpenFolder = { fid -> onOpenFolder(activeDisk.id, fid, "") },
                     onEditFolder = { f -> onEditFolder(activeDisk.id, f) },
                     onDeleteFolder = { f -> onRequestDeleteFolder(activeDisk.id, f) },
                     onEditDisk = { onEditDisk(activeDisk) },
@@ -1237,6 +1247,7 @@ private fun SummarySheetList(
 private fun ActiveDiskSheetBody(
     activeDisk: HardDisk,
     currentFolderId: String,
+    highlightedFolderId: String,
     quickFolder: String,
     quickSize: String,
     onQuickFolderChange: (String) -> Unit,
@@ -1278,6 +1289,16 @@ private fun ActiveDiskSheetBody(
     }
     val quickAddIndex = 4 + (if (visibleFolders.isEmpty()) 1 else visibleFolders.size)
     val currentFolderName = byId[currentFolderId]?.name
+
+    LaunchedEffect(highlightedFolderId, visibleFolders) {
+        if (highlightedFolderId.isNotBlank()) {
+            val targetIdx = visibleFolders.indexOfFirst { it.id == highlightedFolderId }
+            if (targetIdx >= 0) {
+                delay(120)
+                listState.animateScrollToItem(4 + targetIdx)
+            }
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -1454,33 +1475,93 @@ private fun ActiveDiskSheetBody(
             items(visibleFolders.size, key = { idx -> visibleFolders[idx].id }) { idx ->
                 val folder = visibleFolders[idx]
                 val childCount = activeDisk.folders.count { it.parentId == folder.id }
+                val isHighlighted = highlightedFolderId.isNotBlank() && folder.id == highlightedFolderId
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (idx % 2 == 1) RowAlt else Color.White)
-                        .border(0.5.dp, BorderColor)
+                        .height(IntrinsicSize.Min)
+                        .background(
+                            when {
+                                isHighlighted -> Color(0xFFECFDF5)
+                                idx % 2 == 1 -> RowAlt
+                                else -> Color.White
+                            }
+                        )
+                        .border(
+                            width = if (isHighlighted) 1.5.dp else 0.5.dp,
+                            color = if (isHighlighted) Color(0xFF10B981) else BorderColor
+                        )
                         .clickable { onOpenFolder(folder.id) }
-                        .padding(start = 14.dp, end = 6.dp, top = 9.dp, bottom = 9.dp)
                 ) {
-                    Icon(AppIcons.Folder, contentDescription = null, tint = Color(0xFF0EA5E9), modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(folder.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Slate900, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val subLabel = if (childCount > 0) "$childCount subfolder · ${folder.category.ifBlank { "Lainnya" }}" else folder.category.ifBlank { "Lainnya" }
-                        Text(subLabel, fontSize = 11.sp, color = if (childCount > 0) Emerald700 else Slate500, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (folder.itemNote.isNotBlank()) {
-                            Text(folder.itemNote, fontSize = 11.sp, color = Slate400, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (isHighlighted) {
+                        Box(
+                            modifier = Modifier
+                                .width(4.dp)
+                                .fillMaxHeight()
+                                .background(Emerald600)
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = if (isHighlighted) 10.dp else 14.dp,
+                                end = 6.dp,
+                                top = 9.dp,
+                                bottom = 9.dp
+                            )
+                    ) {
+                        Icon(
+                            AppIcons.Folder,
+                            contentDescription = null,
+                            tint = if (isHighlighted) Emerald600 else Color(0xFF0EA5E9),
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    folder.name,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isHighlighted) Color(0xFF064E3B) else Slate900,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (isHighlighted) {
+                                    Text(
+                                        "Ditemukan",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Emerald700,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(Color(0xFFD1FAE5))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                            val subLabel = if (childCount > 0) "$childCount subfolder · ${folder.category.ifBlank { "Lainnya" }}" else folder.category.ifBlank { "Lainnya" }
+                            Text(subLabel, fontSize = 11.sp, color = if (childCount > 0 || isHighlighted) Emerald700 else Slate500, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (folder.itemNote.isNotBlank()) {
+                                Text(folder.itemNote, fontSize = 11.sp, color = Slate400, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
+                        Text(folder.sizeText.ifBlank { "—" }, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = Slate700, modifier = Modifier.width(58.dp))
+                        IconButton(onClick = { onEditFolder(folder) }, modifier = Modifier.size(28.dp)) {
+                            Icon(AppIcons.Edit, contentDescription = "Edit atau pindah", tint = Slate400, modifier = Modifier.size(15.dp))
+                        }
+                        IconButton(onClick = { onDeleteFolder(folder) }, modifier = Modifier.size(28.dp)) {
+                            Icon(AppIcons.DeleteOutline, contentDescription = "Hapus", tint = Slate400, modifier = Modifier.size(16.dp))
+                        }
+                        Icon(AppIcons.ChevronRight, contentDescription = "Buka subfolder", tint = if (isHighlighted) Emerald600 else Slate400, modifier = Modifier.size(18.dp))
                     }
-                    Text(folder.sizeText.ifBlank { "—" }, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = Slate700, modifier = Modifier.width(58.dp))
-                    IconButton(onClick = { onEditFolder(folder) }, modifier = Modifier.size(28.dp)) {
-                        Icon(AppIcons.Edit, contentDescription = "Edit atau pindah", tint = Slate400, modifier = Modifier.size(15.dp))
-                    }
-                    IconButton(onClick = { onDeleteFolder(folder) }, modifier = Modifier.size(28.dp)) {
-                        Icon(AppIcons.DeleteOutline, contentDescription = "Hapus", tint = Slate400, modifier = Modifier.size(16.dp))
-                    }
-                    Icon(AppIcons.ChevronRight, contentDescription = "Buka subfolder", tint = Slate400, modifier = Modifier.size(18.dp))
                 }
             }
         }

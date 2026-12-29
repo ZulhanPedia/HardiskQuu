@@ -15,6 +15,7 @@ class MainActivity : ComponentActivity() {
     private val launchTab = mutableStateOf("")
     private val launchDiskId = mutableStateOf("")
     private val launchFolderId = mutableStateOf("")
+    private val launchHighlightFolderId = mutableStateOf("")
     private val launchNonce = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,6 +30,7 @@ class MainActivity : ComponentActivity() {
                     initialTab = launchTab.value,
                     initialDiskId = launchDiskId.value,
                     initialFolderId = launchFolderId.value,
+                    initialHighlightFolderId = launchHighlightFolderId.value,
                     launchNonce = launchNonce.intValue
                 )
             }
@@ -46,10 +48,12 @@ class MainActivity : ComponentActivity() {
         val tab = intent.getStringExtra("extra_tab").orEmpty()
         val diskId = intent.getStringExtra("extra_disk_id").orEmpty()
         val folderId = intent.getStringExtra("extra_folder_id").orEmpty()
-        if (tab.isNotBlank() || diskId.isNotBlank() || folderId.isNotBlank()) {
+        val highlightFolderId = intent.getStringExtra("extra_highlight_folder_id").orEmpty()
+        if (tab.isNotBlank() || diskId.isNotBlank() || folderId.isNotBlank() || highlightFolderId.isNotBlank()) {
             launchTab.value = tab
             launchDiskId.value = diskId
             launchFolderId.value = folderId
+            launchHighlightFolderId.value = highlightFolderId
             launchNonce.intValue += 1
         }
     }

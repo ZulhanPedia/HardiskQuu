@@ -52,11 +52,12 @@ class QuickOverlayActivity : ComponentActivity() {
                     repository = repo,
                     initialMode = initialMode,
                     onClose = { finish() },
-                    onOpenInApp = { tab, diskId, folderId ->
+                    onOpenInApp = { tab, diskId, folderId, highlightId ->
                         val intent = Intent(this, MainActivity::class.java).apply {
                             putExtra("extra_tab", tab)
                             putExtra("extra_disk_id", diskId)
                             putExtra("extra_folder_id", folderId)
+                            putExtra("extra_highlight_folder_id", highlightId)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                         }
                         startActivity(intent)
@@ -73,7 +74,7 @@ private fun QuickOverlayContent(
     repository: DiskRepository,
     initialMode: String,
     onClose: () -> Unit,
-    onOpenInApp: (String, String, String) -> Unit
+    onOpenInApp: (String, String, String, String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -275,7 +276,7 @@ private fun QuickOverlayContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onOpenInApp("CATALOG", disk.id, folder.parentId) }
+                                    .clickable { onOpenInApp("CATALOG", disk.id, folder.parentId, folder.id) }
                                     .padding(horizontal = 12.dp, vertical = 9.dp)
                             ) {
                                 Icon(AppIcons.Folder, contentDescription = null, tint = Emerald600, modifier = Modifier.size(16.dp))
@@ -298,7 +299,7 @@ private fun QuickOverlayContent(
                 if (disks.isEmpty()) {
                     Text("Belum ada hardisk. Buat hardisk pertama dari aplikasi terlebih dahulu.", fontSize = 12.sp, color = Slate500)
                     Button(
-                        onClick = { onOpenInApp("CATALOG", "", "") },
+                        onClick = { onOpenInApp("CATALOG", "", "", "") },
                         colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -439,13 +440,13 @@ private fun QuickOverlayContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(
-                    onClick = { onOpenInApp("SCAN", selectedDiskId, selectedParentId) },
+                    onClick = { onOpenInApp("SCAN", selectedDiskId, selectedParentId, "") },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                 ) {
                     Text("Scan AI", fontSize = 12.sp, color = Emerald700, fontWeight = FontWeight.Medium)
                 }
                 TextButton(
-                    onClick = { onOpenInApp("CATALOG", "", "") },
+                    onClick = { onOpenInApp("CATALOG", "", "", "") },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                 ) {
                     Text("Buka HardiskQuu", fontSize = 12.sp, color = Slate700, fontWeight = FontWeight.Medium)

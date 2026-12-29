@@ -22,8 +22,8 @@
  *    - Salin URL Aplikasi Web ke menu Pengaturan di HardiskQuu Web & Android.
  */
 
-// Spreadsheet ID terpasang: https://docs.google.com/spreadsheets/d/1twY5qlRldHfMqFJ9fFpnQj6UsAsufcRs7JsZw-t1Jl8/edit?hl=id&gid=0#gid=0
-const TARGET_SPREADSHEET_ID = 'https://docs.google.com/spreadsheets/d/1twY5qlRldHfMqFJ9fFpnQj6UsAsufcRs7JsZw-t1Jl8/edit?hl=id&gid=0#gid=0';
+// Spreadsheet ID terpasang: 1twY5qlRldHfMqFJ9fFpnQj6UsAsufcRs7JsZw-t1Jl8
+const TARGET_SPREADSHEET_ID = '1twY5qlRldHfMqFJ9fFpnQj6UsAsufcRs7JsZw-t1Jl8';
 const SHEET_PREFIX = 'Ai Disk';
 const DEFAULT_NAMING_STYLE = 'clean_title';
 const DEFAULT_CUSTOM_PROMPT = 'Prioritaskan nama folder utama, abaikan folder sistem seperti $RECYCLE.BIN dan System Volume Information.';
@@ -53,7 +53,8 @@ function extractSpreadsheetId(raw) {
 }
 
 function getWorkbook(overrideId) {
-  const id = extractSpreadsheetId(overrideId || TARGET_SPREADSHEET_ID || '');
+  const safeOverride = (typeof overrideId === 'string') ? overrideId : '';
+  const id = extractSpreadsheetId(safeOverride || TARGET_SPREADSHEET_ID || '');
   if (id) {
     return SpreadsheetApp.openById(id);
   }
@@ -598,8 +599,8 @@ function scanDriveInboxFolder() {
   }
 }
 
-function rebuildIndexSheet() {
-  const ss = getWorkbook();
+function rebuildIndexSheet(overrideId) {
+  const ss = getWorkbook(overrideId);
   let idxSheet = ss.getSheetByName(INDEX_SHEET_NAME);
   if (!idxSheet) {
     idxSheet = ss.insertSheet(INDEX_SHEET_NAME, 0);
@@ -612,26 +613,35 @@ function rebuildIndexSheet() {
     'Kapasitas', 'Lokasi Fisik', 'Jumlah Folder', 'Diperbarui'
   ];
   const diskSheets = ss.getSheets().filter(function (s) {
-    return s.getName() !== INDEX_SHEET_NAME;
+    const name = s.getName();
+    if (name === INDEX_SHEET_NAME) return false;
+    if (name === 'Sheet1' && s.getLastRow() === 0) return false;
+    return true;
   });
 
-  const rows = diskSheets.map(function (s, i) {
+  const rows = [];
+  const linkRichTexts = [];
+  diskSheets.forEach(function (s, i) {
     const meta = s.getRange(1, 1, 2, 6).getValues();
     const lastRow = s.getLastRow();
     const count = lastRow >= 6 ? (lastRow - 5) : 0;
-    const rawDisplay = String((meta[0] && meta[0][1]) || s.getName());
-    const safeLabel = rawDisplay.replace(/"/g, '""');
-    const linkFormula = '=HYPERLINK("#gid=' + s.getSheetId() + '","' + safeLabel + '")';
-    return [
+    const rawDisplay = String((meta[0] && meta[0][1]) || s.getName()).trim() || s.getName();
+    rows.push([
       i + 1,
-      linkFormula,
+      rawDisplay,
       s.getName(),
       (meta[0] && meta[0][3] && meta[0][3] !== '-') ? meta[0][3] : '',
       (meta[0] && meta[0][5] && meta[0][5] !== '-') ? meta[0][5] : '',
       (meta[1] && meta[1][1] && meta[1][1] !== '-') ? meta[1][1] : '',
       count,
       (meta[1] && meta[1][5] && meta[1][5] !== '-') ? meta[1][5] : ''
-    ];
+    ]);
+    linkRichTexts.push([
+      SpreadsheetApp.newRichTextValue()
+        .setText(rawDisplay)
+        .setLinkUrl('#gid=' + s.getSheetId())
+        .build()
+    ]);
   });
 
   idxSheet.getRange(1, 1, 1, header.length)
@@ -642,7 +652,10 @@ function rebuildIndexSheet() {
 
   if (rows.length > 0) {
     idxSheet.getRange(2, 1, rows.length, header.length).setValues(rows);
-    idxSheet.getRange(2, 2, rows.length, 1).setFontColor('#059669').setFontWeight('bold');
+    idxSheet.getRange(2, 2, rows.length, 1)
+      .setRichTextValues(linkRichTexts)
+      .setFontColor('#059669')
+      .setFontWeight('bold');
   }
   idxSheet.autoResizeColumns(1, header.length);
 }
@@ -1065,7 +1078,7 @@ function doPost(e) {
     });
 
     if (data.includeIndexSheet !== false) {
-      rebuildIndexSheet();
+      rebuildIndexSheet(data.spreadsheetId);
     }
 
     return jsonResponse({ ok: true, sheetsUpdated: disks.length });
