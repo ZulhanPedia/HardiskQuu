@@ -401,10 +401,17 @@ internal fun ScanTab(
 internal fun SpreadsheetSettingsTab(
     disks: List<HardDisk>,
     settings: AppSettings,
+    authSession: CloudAuthSession,
     isSyncing: Boolean,
+    isPulling: Boolean,
     syncError: String,
     lastSyncedAt: String,
+    onOpenLogin: () -> Unit,
+    onLogout: () -> Unit,
+    onChangePassword: (String, String, (Boolean, String) -> Unit) -> Unit,
     onExportJson: () -> String,
+    onImportJson: (String) -> Unit,
+    onPullSheets: () -> Unit,
     onNotify: (String, Boolean) -> Unit,
     onSaveSettings: (AppSettings) -> Unit,
     onSyncSheets: () -> Unit
@@ -423,6 +430,24 @@ internal fun SpreadsheetSettingsTab(
     var prompt by remember { mutableStateOf(settings.geminiCustomPrompt) }
     var justSaved by remember { mutableStateOf(false) }
     var lastSavedTime by remember { mutableStateOf<String?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
+    var showChangePassDialog by remember { mutableStateOf(false) }
+    var oldPass by remember { mutableStateOf("") }
+    var newPass by remember { mutableStateOf("") }
+    var changePassError by remember { mutableStateOf("") }
+    var changingPass by remember { mutableStateOf(false) }
+
+    LaunchedEffect(settings) {
+        apiKey = settings.geminiApiKey
+        geminiModel = settings.geminiModel
+        autoSync = settings.autoSyncSheets
+        sheetName = settings.spreadsheetName
+        sheetId = settings.spreadsheetId
+        webhook = settings.webhookUrl
+        prefix = settings.sheetNamePrefix
+        prompt = settings.geminiCustomPrompt
+    }
 
     val totalFolders = disks.sumOf { it.folders.size }
     val normalizedSheetId = extractSpreadsheetId(sheetId)
@@ -447,7 +472,98 @@ internal fun SpreadsheetSettingsTab(
             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp)
     ) {
         Text("Pengaturan Spreadsheet & AI", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Slate900)
-        Text("Simpan Gemini API Key dan atur koneksi Google Sheets. Semua perubahan tersimpan & terkirim otomatis.", fontSize = 13.sp, color = Slate500)
+        Text("Login sekali agar Sheet ID, URL Web App, Gemini API Key, dan semua folder terisi otomatis di HP lain.", fontSize = 13.sp, color = Slate500)
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (authSession.isLoggedIn) Color(0xFFECFDF5) else Color.White)
+                .border(1.dp, if (authSession.isLoggedIn) Color(0xFFA7F3D0) else BorderColor, RoundedCornerShape(12.dp))
+                .padding(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (authSession.isLoggedIn) Emerald600 else RowAlt),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            AppIcons.Person,
+                            contentDescription = null,
+                            tint = if (authSession.isLoggedIn) Color.White else Slate500,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            if (authSession.isLoggedIn) authSession.username else "Akun Cloud Belum Login",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Slate900,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (authSession.isLoggedIn) "Semua pengaturan & folder tersinkron ke akun" else "Masuk untuk mengisi otomatis semua pengaturan",
+                            fontSize = 11.sp,
+                            color = if (authSession.isLoggedIn) Emerald700 else Slate500
+                        )
+                    }
+                }
+            }
+            if (authSession.isLoggedIn) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            oldPass = ""
+                            newPass = ""
+                            changePassError = ""
+                            showChangePassDialog = true
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(AppIcons.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Ganti Sandi", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onLogout,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB91C1C)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(AppIcons.Logout, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Keluar", fontSize = 12.sp)
+                    }
+                }
+            } else {
+                Button(
+                    onClick = onOpenLogin,
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(AppIcons.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Masuk / Buat Akun", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -698,8 +814,41 @@ internal fun SpreadsheetSettingsTab(
                 .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
                 .padding(14.dp)
         ) {
-            Text("Backup Data Lokal (Offline)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
-            Text("Salin atau bagikan cadangan JSON seluruh hardisk & folder sebagai jaga-jaga.", fontSize = 11.sp, color = Slate500)
+            Text("Akses di HP Lain (Multi-Perangkat)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+            Text(
+                "Instal APK HardiskQuu di HP lain, tempel Google Sheet ID & URL Web App yang sama lalu simpan — atau ketuk tombol di bawah untuk mengambil data terbaru dari Sheets.",
+                fontSize = 11.sp,
+                color = Slate500
+            )
+            OutlinedButton(
+                enabled = !isPulling && !isSyncing,
+                onClick = onPullSheets,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (isPulling) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Emerald600)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Mengambil data dari Sheets...", fontSize = 12.sp)
+                } else {
+                    Icon(AppIcons.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Ambil Data dari Google Sheets", fontSize = 12.sp)
+                }
+            }
+        }
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
+                .padding(14.dp)
+        ) {
+            Text("Backup & Pindah Data (Offline JSON)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+            Text("Salin, bagikan, atau impor cadangan JSON seluruh hardisk & folder antar perangkat.", fontSize = 11.sp, color = Slate500)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = {
@@ -710,8 +859,8 @@ internal fun SpreadsheetSettingsTab(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Salin JSON", fontSize = 12.sp)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Salin", fontSize = 12.sp)
                 }
                 OutlinedButton(
                     onClick = {
@@ -721,10 +870,108 @@ internal fun SpreadsheetSettingsTab(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(AppIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text("Bagikan", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        importText = ""
+                        showImportDialog = true
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Impor", fontSize = 12.sp)
                 }
             }
         }
+    }
+
+    if (showImportDialog) {
+        AlertDialog(
+            containerColor = Color.White,
+            onDismissRequest = { showImportDialog = false },
+            title = { Text("Impor Backup JSON", fontWeight = FontWeight.SemiBold, color = Slate900) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Tempel teks JSON hasil Salin/Bagikan dari HP sebelumnya. Data lokal saat ini akan diganti.", fontSize = 12.sp, color = Slate500)
+                    OutlinedTextField(
+                        value = importText,
+                        onValueChange = { importText = it },
+                        placeholder = { Text("Tempel isi backup JSON di sini...", fontSize = 11.sp) },
+                        minLines = 4,
+                        maxLines = 8,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = importText.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
+                    onClick = {
+                        onImportJson(importText)
+                        showImportDialog = false
+                    }
+                ) { Text("Impor") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) { Text("Batal") }
+            }
+        )
+    }
+
+    if (showChangePassDialog) {
+        AlertDialog(
+            containerColor = Color.White,
+            onDismissRequest = { if (!changingPass) showChangePassDialog = false },
+            title = { Text("Ganti Kata Sandi", fontWeight = FontWeight.SemiBold, color = Slate900) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = oldPass,
+                        onValueChange = { oldPass = it; changePassError = "" },
+                        label = { Text("Kata Sandi Lama") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPass,
+                        onValueChange = { newPass = it; changePassError = "" },
+                        label = { Text("Kata Sandi Baru (min 6 karakter)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (changePassError.isNotBlank()) {
+                        Text(changePassError, fontSize = 11.sp, color = Color(0xFFB91C1C))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !changingPass && oldPass.isNotBlank() && newPass.length >= 6,
+                    colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
+                    onClick = {
+                        changingPass = true
+                        onChangePassword(oldPass, newPass) { ok, msg ->
+                            changingPass = false
+                            if (ok) {
+                                showChangePassDialog = false
+                                onNotify("Kata sandi berhasil diperbarui.", false)
+                            } else {
+                                changePassError = msg
+                            }
+                        }
+                    }
+                ) { Text(if (changingPass) "Menyimpan..." else "Simpan") }
+            },
+            dismissButton = {
+                TextButton(enabled = !changingPass, onClick = { showChangePassDialog = false }) { Text("Batal") }
+            }
+        )
     }
 }

@@ -116,6 +116,21 @@ internal object AppIcons {
         }
     }
 
+    val CloudDownload: ImageVector by lazy {
+        strokeIcon("CloudDownload") {
+            moveTo(6.5f, 18f); lineTo(8.5f, 18f)
+            moveTo(15.5f, 18f); lineTo(17.5f, 18f)
+            curveTo(19.99f, 18f, 22f, 15.99f, 22f, 13.5f)
+            curveTo(22f, 11.2f, 20.28f, 9.3f, 18.06f, 9.03f)
+            curveTo(17.4f, 6.16f, 14.84f, 4f, 11.75f, 4f)
+            curveTo(8.3f, 4f, 5.5f, 6.6f, 5.3f, 10f)
+            curveTo(3.45f, 10.3f, 2f, 11.9f, 2f, 13.9f)
+            curveTo(2f, 16.16f, 3.84f, 18f, 6.5f, 18f)
+            moveTo(12f, 11.5f); lineTo(12f, 20f)
+            moveTo(8.5f, 16.5f); lineTo(12f, 20f); lineTo(15.5f, 16.5f)
+        }
+    }
+
     val CloudQueue: ImageVector by lazy {
         strokeIcon("CloudQueue") {
             moveTo(6.5f, 18f); lineTo(17.5f, 18f)
@@ -190,6 +205,37 @@ internal object AppIcons {
             moveTo(4f, 5f); lineTo(20f, 5f); lineTo(20f, 19f); lineTo(4f, 19f); close()
             moveTo(4f, 16f); lineTo(9f, 11f); lineTo(13f, 15f); lineTo(16f, 12f); lineTo(20f, 16f)
             moveTo(15f, 9f); lineTo(15.01f, 9f)
+        }
+    }
+
+    val Lock: ImageVector by lazy {
+        strokeIcon("Lock") {
+            moveTo(5f, 11f); lineTo(19f, 11f); lineTo(19f, 20f); lineTo(5f, 20f); close()
+            moveTo(8f, 11f); lineTo(8f, 7f)
+            curveTo(8f, 4.79f, 9.79f, 3f, 12f, 3f)
+            curveTo(14.21f, 3f, 16f, 4.79f, 16f, 7f); lineTo(16f, 11f)
+            moveTo(12f, 15f); lineTo(12f, 17f)
+        }
+    }
+
+    val Logout: ImageVector by lazy {
+        strokeIcon("Logout") {
+            moveTo(9f, 4f); lineTo(5f, 4f); lineTo(5f, 20f); lineTo(9f, 20f)
+            moveTo(16f, 8f); lineTo(20f, 12f); lineTo(16f, 16f)
+            moveTo(10f, 12f); lineTo(20f, 12f)
+        }
+    }
+
+    val Person: ImageVector by lazy {
+        strokeIcon("Person") {
+            moveTo(15.5f, 8f)
+            curveTo(15.5f, 9.93f, 13.93f, 11.5f, 12f, 11.5f)
+            curveTo(10.07f, 11.5f, 8.5f, 9.93f, 8.5f, 8f)
+            curveTo(8.5f, 6.07f, 10.07f, 4.5f, 12f, 4.5f)
+            curveTo(13.93f, 4.5f, 15.5f, 6.07f, 15.5f, 8f)
+            moveTo(5f, 20f)
+            curveTo(5f, 16.4f, 8.1f, 14f, 12f, 14f)
+            curveTo(15.9f, 14f, 19f, 16.4f, 19f, 20f)
         }
     }
 

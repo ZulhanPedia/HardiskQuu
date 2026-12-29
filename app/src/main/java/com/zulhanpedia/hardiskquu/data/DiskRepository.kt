@@ -12,7 +12,7 @@ class DiskRepository(private val context: Context) {
 
     fun loadSettings(): AppSettings = AppSettings(
         spreadsheetName = prefs.getString("spreadsheetName", BuildConfig.DEFAULT_SPREADSHEET_NAME) ?: "HardiskQuu_Database",
-        spreadsheetId = prefs.getString("spreadsheetId", "") ?: "",
+        spreadsheetId = prefs.getString("spreadsheetId", BuildConfig.DEFAULT_SPREADSHEET_ID) ?: "",
         webhookUrl = prefs.getString("webhookUrl", BuildConfig.DEFAULT_WEBHOOK_URL) ?: "",
         sheetNamePrefix = prefs.getString("sheetNamePrefix", "") ?: "",
         includeIndexSheet = prefs.getBoolean("includeIndexSheet", true),
@@ -41,6 +41,32 @@ class DiskRepository(private val context: Context) {
             .apply()
     }
 
+    fun loadAuthSession(): CloudAuthSession = CloudAuthSession(
+        token = prefs.getString("authSessionToken", "") ?: "",
+        username = prefs.getString("authUsername", "") ?: ""
+    )
+
+    fun saveAuthSession(session: CloudAuthSession) {
+        prefs.edit()
+            .putString("authSessionToken", session.token.trim())
+            .putString("authUsername", session.username.trim())
+            .putBoolean("skippedLogin", false)
+            .apply()
+    }
+
+    fun clearAuthSession() {
+        prefs.edit()
+            .remove("authSessionToken")
+            .remove("authUsername")
+            .apply()
+    }
+
+    fun loadSkippedLogin(): Boolean = prefs.getBoolean("skippedLogin", false)
+
+    fun saveSkippedLogin(skipped: Boolean) {
+        prefs.edit().putBoolean("skippedLogin", skipped).apply()
+    }
+
     fun loadLastSyncedAt(): String = prefs.getString("lastSyncedAt", "") ?: ""
 
     fun saveLastSyncedAt(value: String) {
@@ -49,6 +75,15 @@ class DiskRepository(private val context: Context) {
 
     fun exportDisksJson(): String {
         return if (dataFile.exists()) dataFile.readText() else "[]"
+    }
+
+    fun importDisksJson(raw: String): Result<List<HardDisk>> = runCatching {
+        val trimmed = raw.trim()
+        require(trimmed.startsWith("[")) { "Format JSON tidak valid. Harus diawali tanda '['." }
+        val arr = JSONArray(trimmed)
+        val parsed = parseDisks(arr.toString())
+        require(parsed.isNotEmpty() || arr.length() == 0) { "Data JSON kosong atau tidak dapat dibaca." }
+        parsed
     }
 
     fun loadDisks(): List<HardDisk> {
@@ -96,6 +131,7 @@ class DiskRepository(private val context: Context) {
             arr.put(obj)
         }
         dataFile.writeText(arr.toString())
+        com.zulhanpedia.hardiskquu.widget.HardiskQuuWidget.refreshAll(context)
     }
 
     private fun parseDisks(raw: String): List<HardDisk> = runCatching {

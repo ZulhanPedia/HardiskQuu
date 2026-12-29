@@ -54,6 +54,12 @@ function getWorkbook(overrideId) {
   return SpreadsheetApp.getActiveSpreadsheet();
 }
 
+function joinSheetPrefix(prefix, name) {
+  const p = String(prefix || '').trim().replace(/_+$/, '');
+  const n = String(name || 'Hardisk').trim().replace(/^_+/, '');
+  return p ? (p + '_' + n) : n;
+}
+
 function cleanSheetName(name) {
   const cleaned = String(name || 'Hardisk')
     .replace(/[:\\/?*[\]]/g, '_')
@@ -607,9 +613,12 @@ function rebuildIndexSheet() {
     const meta = s.getRange(1, 1, 2, 6).getValues();
     const lastRow = s.getLastRow();
     const count = lastRow >= 6 ? (lastRow - 5) : 0;
+    const rawDisplay = String((meta[0] && meta[0][1]) || s.getName());
+    const safeLabel = rawDisplay.replace(/"/g, '""');
+    const linkFormula = '=HYPERLINK("#gid=' + s.getSheetId() + '","' + safeLabel + '")';
     return [
       i + 1,
-      (meta[0] && meta[0][1]) || s.getName(),
+      linkFormula,
       s.getName(),
       (meta[0] && meta[0][3] && meta[0][3] !== '-') ? meta[0][3] : '',
       (meta[0] && meta[0][5] && meta[0][5] !== '-') ? meta[0][5] : '',
@@ -627,16 +636,348 @@ function rebuildIndexSheet() {
 
   if (rows.length > 0) {
     idxSheet.getRange(2, 1, rows.length, header.length).setValues(rows);
+    idxSheet.getRange(2, 2, rows.length, 1).setFontColor('#059669').setFontWeight('bold');
   }
   idxSheet.autoResizeColumns(1, header.length);
 }
 
+// ============================================================
+// AUTENTIKASI AKUN & KONFIGURASI CLOUD (PropertiesService)
+// ============================================================
+const AUTH_PROP_USER = 'HQ_AUTH_USER';
+const AUTH_PROP_SALT = 'HQ_AUTH_SALT';
+const AUTH_PROP_HASH = 'HQ_AUTH_HASH';
+const AUTH_PROP_TOKENS = 'HQ_AUTH_TOKENS';
+const AUTH_PROP_CONFIG = 'HQ_CONFIG_JSON';
+const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+
+function jsonResponse(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function bytesToHex(bytes) {
+  return bytes.map(function (b) {
+    const v = (b < 0 ? b + 256 : b).toString(16);
+    return v.length === 1 ? '0' + v : v;
+  }).join('');
+}
+
+function hashPassword(password, salt) {
+  let acc = String(salt) + ':' + String(password);
+  for (let i = 0; i < 600; i++) {
+    acc = bytesToHex(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, acc, Utilities.Charset.UTF_8));
+  }
+  return acc;
+}
+
+function safeEquals(a, b) {
+  const s1 = String(a || '');
+  const s2 = String(b || '');
+  if (s1.length !== s2.length) return false;
+  let diff = 0;
+  for (let i = 0; i < s1.length; i++) {
+    diff |= s1.charCodeAt(i) ^ s2.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function hasAuthAccount() {
+  const p = PropertiesService.getScriptProperties();
+  return Boolean(p.getProperty(AUTH_PROP_USER) && p.getProperty(AUTH_PROP_HASH));
+}
+
+function getAuthTokens() {
+  const raw = PropertiesService.getScriptProperties().getProperty(AUTH_PROP_TOKENS) || '[]';
+  const now = Date.now();
+  try {
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (t) {
+      return t && typeof t.token === 'string' && typeof t.exp === 'number' && t.exp > now;
+    });
+  } catch (err) {
+    return [];
+  }
+}
+
+function saveAuthTokens(tokens) {
+  PropertiesService.getScriptProperties().setProperty(AUTH_PROP_TOKENS, JSON.stringify(tokens.slice(-8)));
+}
+
+function createSessionToken() {
+  const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  const tokens = getAuthTokens();
+  tokens.push({ token: token, exp: Date.now() + SESSION_TTL_MS });
+  saveAuthTokens(tokens);
+  return token;
+}
+
+function isValidSessionToken(token) {
+  const candidate = String(token || '').trim();
+  if (!candidate) return false;
+  const tokens = getAuthTokens();
+  for (let i = 0; i < tokens.length; i++) {
+    if (safeEquals(tokens[i].token, candidate)) return true;
+  }
+  return false;
+}
+
+function revokeSessionToken(token) {
+  const candidate = String(token || '').trim();
+  if (!candidate) return;
+  const next = getAuthTokens().filter(function (t) {
+    return !safeEquals(t.token, candidate);
+  });
+  saveAuthTokens(next);
+}
+
+function readCloudConfig() {
+  const props = PropertiesService.getScriptProperties();
+  let saved = {};
+  try {
+    saved = JSON.parse(props.getProperty(AUTH_PROP_CONFIG) || '{}') || {};
+  } catch (err) {
+    saved = {};
+  }
+  const ss = getWorkbook(saved.spreadsheetId || '');
+  return {
+    spreadsheetName: saved.spreadsheetName || ss.getName(),
+    spreadsheetId: saved.spreadsheetId || TARGET_SPREADSHEET_ID || ss.getId(),
+    webhookUrl: saved.webhookUrl || '',
+    sheetNamePrefix: saved.sheetNamePrefix != null ? String(saved.sheetNamePrefix) : SHEET_PREFIX,
+    includeIndexSheet: saved.includeIndexSheet !== false,
+    namingStyle: saved.namingStyle || DEFAULT_NAMING_STYLE,
+    geminiApiKey: saved.geminiApiKey || props.getProperty('GEMINI_API_KEY') || '',
+    geminiModel: saved.geminiModel || 'gemini-3.5-flash-lite',
+    autoSyncSheets: saved.autoSyncSheets !== false,
+    geminiCustomPrompt: saved.geminiCustomPrompt || DEFAULT_CUSTOM_PROMPT || ''
+  };
+}
+
+function writeCloudConfig(cfg) {
+  const props = PropertiesService.getScriptProperties();
+  let existing = {};
+  try {
+    existing = JSON.parse(props.getProperty(AUTH_PROP_CONFIG) || '{}') || {};
+  } catch (err) {
+    existing = {};
+  }
+  const merged = {
+    spreadsheetName: cfg.spreadsheetName != null ? String(cfg.spreadsheetName).trim() : (existing.spreadsheetName || ''),
+    spreadsheetId: cfg.spreadsheetId != null ? String(cfg.spreadsheetId).trim() : (existing.spreadsheetId || ''),
+    webhookUrl: cfg.webhookUrl != null ? String(cfg.webhookUrl).trim() : (existing.webhookUrl || ''),
+    sheetNamePrefix: cfg.sheetNamePrefix != null ? String(cfg.sheetNamePrefix).trim() : (existing.sheetNamePrefix || ''),
+    includeIndexSheet: cfg.includeIndexSheet != null ? Boolean(cfg.includeIndexSheet) : (existing.includeIndexSheet !== false),
+    namingStyle: cfg.namingStyle != null ? String(cfg.namingStyle).trim() : (existing.namingStyle || DEFAULT_NAMING_STYLE),
+    geminiApiKey: cfg.geminiApiKey != null && String(cfg.geminiApiKey).trim() !== ''
+      ? String(cfg.geminiApiKey).trim()
+      : (existing.geminiApiKey || ''),
+    geminiModel: cfg.geminiModel != null ? String(cfg.geminiModel).trim() : (existing.geminiModel || 'gemini-3.5-flash-lite'),
+    autoSyncSheets: cfg.autoSyncSheets != null ? Boolean(cfg.autoSyncSheets) : (existing.autoSyncSheets !== false),
+    geminiCustomPrompt: cfg.geminiCustomPrompt != null ? String(cfg.geminiCustomPrompt) : (existing.geminiCustomPrompt || '')
+  };
+  props.setProperty(AUTH_PROP_CONFIG, JSON.stringify(merged));
+  if (merged.geminiApiKey) {
+    props.setProperty('GEMINI_API_KEY', merged.geminiApiKey);
+  }
+  return merged;
+}
+
+function extractExportPayload(overrideSpreadsheetId) {
+  const ss = getWorkbook(overrideSpreadsheetId || '');
+  const diskSheets = ss.getSheets().filter(function (s) {
+    return s.getName() !== INDEX_SHEET_NAME;
+  });
+
+  const cleanVal = function (v) {
+    const s = String(v == null ? '' : v).trim();
+    return s === '-' ? '' : s;
+  };
+
+  const disks = diskSheets.map(function (s) {
+    const meta = s.getRange(1, 1, 2, 6).getValues();
+    const lastRow = s.getLastRow();
+    const folders = [];
+    if (lastRow >= 6) {
+      const rows = s.getRange(6, 1, lastRow - 5, FOLDER_HEADER.length).getValues();
+      rows.forEach(function (r) {
+        const fname = cleanVal(r[1]);
+        if (!fname) return;
+        const loc = cleanVal(r[3]);
+        folders.push({
+          name: fname,
+          rawName: cleanVal(r[2]) || fname,
+          parentPath: (loc && loc.toLowerCase() !== 'utama') ? loc : '',
+          category: cleanVal(r[4]) || 'Lainnya',
+          sizeText: cleanVal(r[5]),
+          addedVia: cleanVal(r[6]) || 'sheets_pull',
+          itemNote: cleanVal(r[7]),
+          addedAt: cleanVal(r[8])
+        });
+      });
+    }
+    return {
+      name: cleanVal(meta[0] && meta[0][1]) || s.getName(),
+      sheetName: s.getName(),
+      brand: cleanVal(meta[0] && meta[0][3]),
+      capacity: cleanVal(meta[0] && meta[0][5]),
+      physicalLocation: cleanVal(meta[1] && meta[1][1]),
+      connectionType: cleanVal(meta[1] && meta[1][3]) || 'USB 3.0',
+      updatedAt: cleanVal(meta[1] && meta[1][5]),
+      folders: folders
+    };
+  });
+
+  return {
+    spreadsheetName: ss.getName(),
+    disks: disks
+  };
+}
+
 function doPost(e) {
   try {
-    const data = JSON.parse(e.postData.contents);
+    const data = JSON.parse(e.postData.contents || '{}');
+    const action = String(data.action || '');
+    const props = PropertiesService.getScriptProperties();
+
+    // --- Auth Endpoint 1: Cek status akun ---
+    if (action === 'auth_status') {
+      return jsonResponse({
+        ok: true,
+        hasAccount: hasAuthAccount(),
+        username: props.getProperty(AUTH_PROP_USER) || ''
+      });
+    }
+
+    // --- Auth Endpoint 2: Daftar akun pertama (satu kali saja) ---
+    if (action === 'auth_register') {
+      if (hasAuthAccount()) {
+        return jsonResponse({ ok: false, error: 'Akun sudah terdaftar. Silakan masuk menggunakan akun Anda.' });
+      }
+      const username = String(data.username || '').trim().toLowerCase();
+      const password = String(data.password || '');
+      if (username.length < 3) {
+        return jsonResponse({ ok: false, error: 'Username / email minimal 3 karakter.' });
+      }
+      if (password.length < 6) {
+        return jsonResponse({ ok: false, error: 'Kata sandi minimal 6 karakter.' });
+      }
+      const salt = Utilities.getUuid();
+      const hash = hashPassword(password, salt);
+      props.setProperties({
+        [AUTH_PROP_USER]: username,
+        [AUTH_PROP_SALT]: salt,
+        [AUTH_PROP_HASH]: hash
+      });
+      if (data.config && typeof data.config === 'object') {
+        writeCloudConfig(data.config);
+      }
+      const token = createSessionToken();
+      const config = readCloudConfig();
+      const exp = extractExportPayload(config.spreadsheetId);
+      return jsonResponse({
+        ok: true,
+        token: token,
+        username: username,
+        config: config,
+        spreadsheetName: exp.spreadsheetName,
+        disks: exp.disks
+      });
+    }
+
+    // --- Auth Endpoint 3: Login & otomatis kirim semua config + data ---
+    if (action === 'auth_login') {
+      if (!hasAuthAccount()) {
+        return jsonResponse({ ok: false, needSetup: true, error: 'Belum ada akun terdaftar. Buat akun pertama terlebih dahulu.' });
+      }
+      const username = String(data.username || '').trim().toLowerCase();
+      const password = String(data.password || '');
+      const savedUser = String(props.getProperty(AUTH_PROP_USER) || '').toLowerCase();
+      const salt = props.getProperty(AUTH_PROP_SALT) || '';
+      const savedHash = props.getProperty(AUTH_PROP_HASH) || '';
+      const candidateHash = hashPassword(password, salt);
+      if (!safeEquals(username, savedUser) || !safeEquals(candidateHash, savedHash)) {
+        return jsonResponse({ ok: false, error: 'Username atau kata sandi salah.' });
+      }
+      const token = createSessionToken();
+      const config = readCloudConfig();
+      const exp = extractExportPayload(config.spreadsheetId);
+      return jsonResponse({
+        ok: true,
+        token: token,
+        username: savedUser,
+        config: config,
+        spreadsheetName: exp.spreadsheetName,
+        disks: exp.disks
+      });
+    }
+
+    // --- Auth Endpoint 4: Logout ---
+    if (action === 'auth_logout') {
+      revokeSessionToken(data.sessionToken);
+      return jsonResponse({ ok: true });
+    }
+
+    // --- Auth Endpoint 5: Tarik ulang config + data dengan sesi aktif ---
+    if (action === 'auth_pull') {
+      if (hasAuthAccount() && !isValidSessionToken(data.sessionToken)) {
+        return jsonResponse({ ok: false, unauthorized: true, error: 'Sesi login berakhir. Silakan masuk kembali.' });
+      }
+      const config = readCloudConfig();
+      const exp = extractExportPayload(config.spreadsheetId);
+      return jsonResponse({
+        ok: true,
+        username: props.getProperty(AUTH_PROP_USER) || '',
+        config: config,
+        spreadsheetName: exp.spreadsheetName,
+        disks: exp.disks
+      });
+    }
+
+    // --- Auth Endpoint 6: Simpan config (Sheet ID, Webhook URL, Gemini API Key, dll) ---
+    if (action === 'auth_save_config') {
+      if (!hasAuthAccount() || !isValidSessionToken(data.sessionToken)) {
+        return jsonResponse({ ok: false, unauthorized: true, error: 'Login diperlukan untuk menyimpan pengaturan cloud.' });
+      }
+      const saved = writeCloudConfig(data.config || {});
+      return jsonResponse({ ok: true, config: saved });
+    }
+
+    // --- Auth Endpoint 7: Ganti kata sandi ---
+    if (action === 'auth_change_password') {
+      if (!hasAuthAccount() || !isValidSessionToken(data.sessionToken)) {
+        return jsonResponse({ ok: false, unauthorized: true, error: 'Login diperlukan untuk mengganti kata sandi.' });
+      }
+      const oldPassword = String(data.oldPassword || '');
+      const newPassword = String(data.newPassword || '');
+      if (newPassword.length < 6) {
+        return jsonResponse({ ok: false, error: 'Kata sandi baru minimal 6 karakter.' });
+      }
+      const salt = props.getProperty(AUTH_PROP_SALT) || '';
+      const savedHash = props.getProperty(AUTH_PROP_HASH) || '';
+      if (!safeEquals(hashPassword(oldPassword, salt), savedHash)) {
+        return jsonResponse({ ok: false, error: 'Kata sandi lama tidak cocok.' });
+      }
+      const newSalt = Utilities.getUuid();
+      const newHash = hashPassword(newPassword, newSalt);
+      props.setProperties({
+        [AUTH_PROP_SALT]: newSalt,
+        [AUTH_PROP_HASH]: newHash,
+        [AUTH_PROP_TOKENS]: '[]'
+      });
+      const freshToken = createSessionToken();
+      return jsonResponse({ ok: true, token: freshToken });
+    }
+
+    // Lindungi aksi mutasi bila akun login sudah dibuat
+    if (hasAuthAccount() && !isValidSessionToken(data.sessionToken)) {
+      return jsonResponse({ ok: false, unauthorized: true, error: 'Login diperlukan untuk menyinkronkan data.' });
+    }
 
     // Mode 1: Kirim screenshot base64 langsung agar dibaca Gemini & masuk ke sheet
-    if (data.action === 'scan_and_insert') {
+    if (action === 'scan_and_insert') {
       const images = [];
       if (data.screenshotBase64) {
         images.push({ mimeType: data.mimeType || 'image/jpeg', data: data.screenshotBase64 });
@@ -646,7 +987,7 @@ function doPost(e) {
       }
       const scan = callGeminiScan(images, data.diskName || '');
       const displayName = data.diskName || scan.detectedDriveName || ('Hardisk_' + (getHardiskSheetNames().length + 1));
-      const targetSheet = cleanSheetName(data.sheetName || (SHEET_PREFIX + displayName));
+      const targetSheet = cleanSheetName(data.sheetName || joinSheetPrefix(SHEET_PREFIX, displayName));
       const res = appendFoldersDeduplicated(
         targetSheet,
         {
@@ -659,18 +1000,16 @@ function doPost(e) {
         scan.folders,
         'gemini_webhook'
       );
-      return ContentService
-        .createTextOutput(JSON.stringify({
-          ok: true,
-          sheetName: res.sheetName,
-          addedCount: res.addedCount,
-          skippedCount: res.skippedCount,
-          totalCount: res.totalCount,
-          detectedDriveName: scan.detectedDriveName,
-          summary: scan.summary,
-          folders: scan.folders
-        }))
-        .setMimeType(ContentService.MimeType.JSON);
+      return jsonResponse({
+        ok: true,
+        sheetName: res.sheetName,
+        addedCount: res.addedCount,
+        skippedCount: res.skippedCount,
+        totalCount: res.totalCount,
+        detectedDriveName: scan.detectedDriveName,
+        summary: scan.summary,
+        folders: scan.folders
+      });
     }
 
     // Mode 2: Sinkronisasi penuh dari HardiskQuu Web & Android
@@ -722,22 +1061,38 @@ function doPost(e) {
       rebuildIndexSheet();
     }
 
-    return ContentService
-      .createTextOutput(JSON.stringify({ ok: true, sheetsUpdated: disks.length }))
-      .setMimeType(ContentService.MimeType.JSON);
+    return jsonResponse({ ok: true, sheetsUpdated: disks.length });
   } catch (err) {
-    return ContentService
-      .createTextOutput(JSON.stringify({ ok: false, error: String(err && err.message ? err.message : err) }))
-      .setMimeType(ContentService.MimeType.JSON);
+    return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) });
   }
 }
 
-function doGet() {
-  return ContentService
-    .createTextOutput(JSON.stringify({
+function doGet(e) {
+  try {
+    const action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : '';
+    if (action === 'export') {
+      if (hasAuthAccount()) {
+        const token = (e && e.parameter && e.parameter.sessionToken) ? String(e.parameter.sessionToken) : '';
+        if (!isValidSessionToken(token)) {
+          return jsonResponse({ ok: false, unauthorized: true, error: 'Login diperlukan untuk mengambil data dari Google Sheets.' });
+        }
+      }
+      const overrideId = (e && e.parameter && e.parameter.spreadsheetId) ? String(e.parameter.spreadsheetId) : '';
+      const exp = extractExportPayload(overrideId);
+      return jsonResponse({
+        ok: true,
+        spreadsheetName: exp.spreadsheetName,
+        disks: exp.disks
+      });
+    }
+
+    return jsonResponse({
       ok: true,
-      service: 'HardiskQuu Sheets Sync + Gemini AI Auto-Scan',
+      service: 'HardiskQuu Sheets Sync + Gemini AI + Cloud Login',
+      hasAccount: hasAuthAccount(),
       geminiConfigured: Boolean(getGeminiApiKey())
-    }))
-    .setMimeType(ContentService.MimeType.JSON);
+    });
+  } catch (err) {
+    return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
 }

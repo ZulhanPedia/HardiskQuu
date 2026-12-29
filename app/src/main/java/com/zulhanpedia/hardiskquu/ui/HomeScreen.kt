@@ -84,7 +84,13 @@ internal fun sharePlainText(context: Context, title: String, body: String) {
 }
 
 @Composable
-fun HomeScreen(repository: DiskRepository) {
+fun HomeScreen(
+    repository: DiskRepository,
+    initialTab: String = "",
+    initialDiskId: String = "",
+    initialFolderId: String = "",
+    launchNonce: Int = 0
+) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -93,6 +99,10 @@ fun HomeScreen(repository: DiskRepository) {
     var currentTab by remember { mutableStateOf(AppTab.CATALOG) }
     var disks by remember { mutableStateOf(repository.loadDisks()) }
     var settings by remember { mutableStateOf(repository.loadSettings()) }
+    var authSession by remember { mutableStateOf(repository.loadAuthSession()) }
+    var showLoginScreen by remember {
+        mutableStateOf(!repository.loadAuthSession().isLoggedIn && !repository.loadSkippedLogin() && disks.isEmpty())
+    }
     var lastSyncedAt by remember { mutableStateOf(repository.loadLastSyncedAt()) }
     var activeSheetId by remember { mutableStateOf("ALL") }
     var currentFolderId by remember { mutableStateOf("") }
@@ -105,10 +115,28 @@ fun HomeScreen(repository: DiskRepository) {
     var previewMedia by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
     var snackbarIsError by remember { mutableStateOf(false) }
     var isSyncingSheets by remember { mutableStateOf(false) }
+    var isPullingSheets by remember { mutableStateOf(false) }
+    var pendingPullDisks by remember { mutableStateOf<List<HardDisk>?>(null) }
     var syncError by remember { mutableStateOf("") }
     var pendingSync by remember { mutableStateOf<Pair<List<HardDisk>, AppSettings>?>(null) }
 
     val activeDisk = disks.find { it.id == activeSheetId }
+
+    LaunchedEffect(launchNonce) {
+        if (launchNonce > 0) {
+            disks = repository.loadDisks()
+            when (initialTab.uppercase()) {
+                "SCAN" -> currentTab = AppTab.SCAN
+                "SPREADSHEET" -> currentTab = AppTab.SPREADSHEET
+                "CATALOG" -> currentTab = AppTab.CATALOG
+            }
+            if (initialDiskId.isNotBlank() && disks.any { it.id == initialDiskId }) {
+                activeSheetId = initialDiskId
+                currentFolderId = initialFolderId
+                searchQuery = ""
+            }
+        }
+    }
 
     // Tangani tombol kembali (hardware / gesture) agar tidak langsung menutup aplikasi
     BackHandler(
@@ -158,7 +186,7 @@ fun HomeScreen(repository: DiskRepository) {
         isSyncingSheets = true
         syncError = ""
         scope.launch {
-            val res = SheetsSyncService.syncAllDisks(targetDisks, targetSettings)
+            val res = SheetsSyncService.syncAllDisks(targetDisks, targetSettings, authSession.token)
             isSyncingSheets = false
             res.onSuccess {
                 val stamp = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
@@ -190,8 +218,57 @@ fun HomeScreen(repository: DiskRepository) {
         }
     }
 
+    fun runPull(targetSettings: AppSettings, silentIfEmpty: Boolean = false) {
+        val webhook = targetSettings.webhookUrl.trim()
+        if (!webhook.startsWith("https://script.google.com/")) {
+            if (!silentIfEmpty) notify("Isi URL Web App Google Apps Script terlebih dahulu.", true)
+            return
+        }
+        if (isPullingSheets) return
+        isPullingSheets = true
+        syncError = ""
+        scope.launch {
+            val res = SheetsSyncService.pullAllDisks(targetSettings, authSession.token)
+            isPullingSheets = false
+            res.onSuccess { pulled ->
+                if (pulled.isEmpty()) {
+                    if (!silentIfEmpty) notify("Belum ada tab hardisk di Google Sheets.", false)
+                    return@onSuccess
+                }
+                if (disks.isEmpty()) {
+                    persist(pulled, autoSync = false)
+                    val stamp = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
+                    lastSyncedAt = stamp
+                    repository.saveLastSyncedAt(stamp)
+                    activeSheetId = "ALL"
+                    currentFolderId = ""
+                    notify("Berhasil mengambil ${pulled.size} hardisk dari Google Sheets.")
+                } else {
+                    pendingPullDisks = pulled
+                }
+            }.onFailure {
+                val errMsg = it.message ?: "Gagal mengambil data dari Google Sheets."
+                syncError = errMsg
+                if (!silentIfEmpty) notify(errMsg, true)
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
-        if (settings.autoSyncSheets && settings.webhookUrl.trim().startsWith("https://script.google.com/") && disks.isNotEmpty()) {
+        if (authSession.isLoggedIn && settings.webhookUrl.trim().startsWith("https://script.google.com/")) {
+            if (disks.isEmpty()) {
+                CloudAuthService.pullWithSession(settings.webhookUrl, authSession.token, settings)
+                    .onSuccess { bundle ->
+                        settings = bundle.settings
+                        repository.saveSettings(bundle.settings)
+                        if (bundle.disks.isNotEmpty()) {
+                            persist(bundle.disks, autoSync = false)
+                        }
+                    }
+            } else if (settings.autoSyncSheets) {
+                runSync(disks, settings, isAuto = true)
+            }
+        } else if (settings.autoSyncSheets && settings.webhookUrl.trim().startsWith("https://script.google.com/") && disks.isNotEmpty()) {
             runSync(disks, settings, isAuto = true)
         }
     }
@@ -230,6 +307,39 @@ fun HomeScreen(repository: DiskRepository) {
                 }
             }
         }
+    }
+
+    if (showLoginScreen) {
+        LoginScreen(
+            initialSettings = settings,
+            onAuthenticated = { bundle, isRegister ->
+                authSession = bundle.session
+                repository.saveAuthSession(bundle.session)
+                settings = bundle.settings
+                repository.saveSettings(bundle.settings)
+                if (bundle.disks.isNotEmpty() && (disks.isEmpty() || !isRegister)) {
+                    persist(bundle.disks, autoSync = false)
+                } else if (isRegister && disks.isNotEmpty()) {
+                    runSync(disks, bundle.settings, isAuto = true)
+                }
+                val stamp = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
+                lastSyncedAt = stamp
+                repository.saveLastSyncedAt(stamp)
+                showLoginScreen = false
+                activeSheetId = "ALL"
+                currentFolderId = ""
+                notify(
+                    if (isRegister) "Akun dibuat! Pengaturan & data siap disinkronkan."
+                    else "Selamat datang! Pengaturan & ${bundle.disks.size} hardisk terisi otomatis.",
+                    false
+                )
+            },
+            onSkipOffline = {
+                repository.saveSkippedLogin(true)
+                showLoginScreen = false
+            }
+        )
+        return
     }
 
     Scaffold(
@@ -449,17 +559,72 @@ fun HomeScreen(repository: DiskRepository) {
                 AppTab.SPREADSHEET -> SpreadsheetSettingsTab(
                     disks = disks,
                     settings = settings,
+                    authSession = authSession,
                     isSyncing = isSyncingSheets,
+                    isPulling = isPullingSheets,
                     syncError = syncError,
                     lastSyncedAt = lastSyncedAt,
+                    onOpenLogin = { showLoginScreen = true },
+                    onLogout = {
+                        val oldToken = authSession.token
+                        val oldWebhook = settings.webhookUrl
+                        authSession = CloudAuthSession()
+                        repository.clearAuthSession()
+                        scope.launch { CloudAuthService.logout(oldWebhook, oldToken) }
+                        notify("Berhasil keluar dari akun.", false)
+                    },
+                    onChangePassword = { oldP, newP, cb ->
+                        scope.launch {
+                            CloudAuthService.changePassword(settings.webhookUrl, authSession.token, oldP, newP)
+                                .onSuccess { newToken ->
+                                    val updated = authSession.copy(token = newToken)
+                                    authSession = updated
+                                    repository.saveAuthSession(updated)
+                                    cb(true, "")
+                                }
+                                .onFailure { err ->
+                                    cb(false, err.message ?: "Gagal mengganti kata sandi.")
+                                }
+                        }
+                    },
                     onExportJson = { repository.exportDisksJson() },
+                    onImportJson = { rawJson ->
+                        repository.importDisksJson(rawJson).onSuccess { imported ->
+                            persist(imported, autoSync = true)
+                            activeSheetId = "ALL"
+                            currentFolderId = ""
+                            notify("Berhasil mengimpor ${imported.size} hardisk dari JSON.")
+                        }.onFailure {
+                            notify(it.message ?: "Format JSON tidak valid.", true)
+                        }
+                    },
+                    onPullSheets = {
+                        runPull(settings, silentIfEmpty = false)
+                    },
                     onNotify = { m, e -> notify(m, e) },
                     onSaveSettings = { next ->
                         settings = next
                         repository.saveSettings(next)
-                        notify("Pengaturan berhasil disimpan.", false)
-                        if (next.autoSyncSheets && next.webhookUrl.trim().startsWith("https://script.google.com/") && disks.isNotEmpty()) {
-                            runSync(disks, next, isAuto = true)
+                        val validWebhook = next.webhookUrl.trim().startsWith("https://script.google.com/")
+                        if (validWebhook && authSession.isLoggedIn) {
+                            scope.launch {
+                                CloudAuthService.saveConfig(next.webhookUrl, authSession.token, next)
+                                    .onSuccess {
+                                        notify("Pengaturan tersimpan ke akun & perangkat.", false)
+                                    }
+                                    .onFailure {
+                                        notify("Tersimpan lokal (gagal ke akun: ${it.message})", true)
+                                    }
+                            }
+                        } else {
+                            notify("Pengaturan berhasil disimpan.", false)
+                        }
+                        if (validWebhook) {
+                            if (disks.isEmpty()) {
+                                runPull(next, silentIfEmpty = true)
+                            } else if (next.autoSyncSheets) {
+                                runSync(disks, next, isAuto = true)
+                            }
                         }
                     },
                     onSyncSheets = {
@@ -468,6 +633,25 @@ fun HomeScreen(repository: DiskRepository) {
                 )
             }
         }
+    }
+
+    pendingPullDisks?.let { pulled ->
+        ConfirmDeleteDialog(
+            title = "Ganti Data dari Google Sheets?",
+            message = "Ditemukan ${pulled.size} hardisk (${pulled.sumOf { it.folders.size }} folder) di Google Sheets. Data lokal di HP ini akan diperbarui mengikuti isi Sheets.",
+            confirmLabel = "Ambil & Ganti",
+            onDismiss = { pendingPullDisks = null },
+            onConfirm = {
+                persist(pulled, autoSync = false)
+                val stamp = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
+                lastSyncedAt = stamp
+                repository.saveLastSyncedAt(stamp)
+                activeSheetId = "ALL"
+                currentFolderId = ""
+                pendingPullDisks = null
+                notify("Berhasil mengambil ${pulled.size} hardisk dari Google Sheets.")
+            }
+        )
     }
 
     if (showAddDisk) {
