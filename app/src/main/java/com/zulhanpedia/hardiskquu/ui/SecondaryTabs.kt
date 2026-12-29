@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -54,9 +55,13 @@ internal fun ScanTab(
     var targetParentFolderId by remember { mutableStateOf(defaultParentFolderId) }
     var newSheetName by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
+    var scanError by remember { mutableStateOf("") }
     var scanResult by remember { mutableStateOf<ScanResult?>(null) }
     var selectedFolderIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var reviewDriveName by remember { mutableStateOf("") }
+    var sheetPickerOpen by remember { mutableStateOf(false) }
+    var folderPickerOpen by remember { mutableStateOf(false) }
+    var folderPickerQuery by remember { mutableStateOf("") }
 
     LaunchedEffect(defaultTargetId, defaultParentFolderId) {
         if (scanResult == null) {
@@ -154,39 +159,116 @@ internal fun ScanTab(
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-            Text("Masukkan ke Sheet:", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Slate700)
+            Spacer(Modifier.height(14.dp))
+            Text("Masukkan ke Sheet", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Slate700)
             Spacer(Modifier.height(6.dp))
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = targetId == "NEW",
-                    onClick = { targetId = "NEW" },
-                    leadingIcon = if (targetId == "NEW") {
-                        { Icon(AppIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                    } else {
-                        { Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFFECFDF5),
-                        selectedLabelColor = Emerald700,
-                        selectedLeadingIconColor = Emerald700
-                    ),
-                    label = { Text("Sheet Baru", fontSize = 12.sp) }
-                )
-                disks.forEach { d ->
-                    FilterChip(
-                        selected = targetId == d.id,
-                        onClick = { targetId = d.id },
-                        leadingIcon = if (targetId == d.id) {
-                            { Icon(AppIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        } else null,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFFECFDF5),
-                            selectedLabelColor = Emerald700,
-                            selectedLeadingIconColor = Emerald700
-                        ),
-                        label = { Text(d.name, fontSize = 12.sp) }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (sheetPickerOpen) Color(0xFFECFDF5) else RowAlt)
+                    .border(1.dp, if (sheetPickerOpen) Emerald600 else BorderColor, RoundedCornerShape(10.dp))
+                    .clickable {
+                        sheetPickerOpen = !sheetPickerOpen
+                        if (sheetPickerOpen) folderPickerOpen = false
+                    }
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        if (targetId == "NEW") AppIcons.Add else AppIcons.Storage,
+                        contentDescription = null,
+                        tint = Emerald600,
+                        modifier = Modifier.size(18.dp)
                     )
+                    Column {
+                        Text(
+                            if (targetId == "NEW") "Sheet Baru (Otomatis)" else (selectedDisk?.name ?: "Pilih Sheet"),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Slate900,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (targetId == "NEW") "Buat tab hardisk baru dari hasil scan"
+                            else "${selectedDisk?.folders?.size ?: 0} folder tersimpan",
+                            fontSize = 11.sp,
+                            color = Slate500
+                        )
+                    }
+                }
+                Icon(
+                    AppIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = Slate500,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .rotate(if (sheetPickerOpen) -90f else 90f)
+                )
+            }
+
+            if (sheetPickerOpen) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White)
+                        .border(1.dp, BorderColor, RoundedCornerShape(10.dp))
+                        .heightIn(max = 220.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    val isNewSelected = targetId == "NEW"
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (isNewSelected) Color(0xFFECFDF5) else Color.White)
+                            .clickable {
+                                targetId = "NEW"
+                                targetParentFolderId = ""
+                                sheetPickerOpen = false
+                            }
+                            .padding(horizontal = 12.dp, vertical = 11.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(AppIcons.Add, contentDescription = null, tint = Emerald600, modifier = Modifier.size(16.dp))
+                            Text("Sheet Baru (Buat otomatis)", fontSize = 13.sp, fontWeight = if (isNewSelected) FontWeight.SemiBold else FontWeight.Normal, color = if (isNewSelected) Emerald700 else Slate900)
+                        }
+                        if (isNewSelected) Icon(AppIcons.Check, contentDescription = null, tint = Emerald600, modifier = Modifier.size(16.dp))
+                    }
+                    disks.forEach { d ->
+                        val active = targetId == d.id
+                        HorizontalDivider(color = RowAlt)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (active) Color(0xFFECFDF5) else Color.White)
+                                .clickable {
+                                    targetId = d.id
+                                    targetParentFolderId = ""
+                                    sheetPickerOpen = false
+                                    folderPickerQuery = ""
+                                }
+                                .padding(horizontal = 12.dp, vertical = 11.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(d.name, fontSize = 13.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium, color = if (active) Emerald700 else Slate900, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${d.folders.size} folder" + if (d.capacity.isNotBlank()) " · ${d.capacity}" else "", fontSize = 11.sp, color = Slate500)
+                            }
+                            if (active) Icon(AppIcons.Check, contentDescription = null, tint = Emerald600, modifier = Modifier.size(16.dp))
+                        }
+                    }
                 }
             }
 
@@ -228,39 +310,158 @@ internal fun ScanTab(
             }
 
             if (selectedDisk != null && selectedDisk.folders.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text("Masukkan ke Folder (opsional untuk subfolder):", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Slate700)
+                val sortedFolders = remember(selectedDisk.folders) {
+                    selectedDisk.folders
+                        .map { f -> f to (buildFolderPath(selectedDisk.folders, f.id).ifBlank { f.name }) }
+                        .sortedBy { it.second.lowercase() }
+                }
+                val selectedFolderPath = remember(sortedFolders, targetParentFolderId) {
+                    if (targetParentFolderId.isBlank()) "Folder Utama (Root)"
+                    else sortedFolders.firstOrNull { it.first.id == targetParentFolderId }?.second ?: "Folder Utama (Root)"
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text("Masukkan ke Folder (opsional untuk subfolder)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Slate700)
                 Spacer(Modifier.height(6.dp))
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = targetParentFolderId.isBlank(),
-                        onClick = { targetParentFolderId = "" },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFFECFDF5),
-                            selectedLabelColor = Emerald700
-                        ),
-                        label = { Text("Folder Utama (Root)", fontSize = 12.sp) }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (folderPickerOpen) Color(0xFFECFDF5) else RowAlt)
+                        .border(1.dp, if (folderPickerOpen) Emerald600 else BorderColor, RoundedCornerShape(10.dp))
+                        .clickable {
+                            folderPickerOpen = !folderPickerOpen
+                            if (folderPickerOpen) sheetPickerOpen = false
+                        }
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(AppIcons.Folder, contentDescription = null, tint = Emerald600, modifier = Modifier.size(18.dp))
+                        Column {
+                            Text(
+                                selectedFolderPath,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Slate900,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "Ketuk untuk memilih dari ${selectedDisk.folders.size} folder",
+                                fontSize = 11.sp,
+                                color = Slate500
+                            )
+                        }
+                    }
+                    Icon(
+                        AppIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = Slate500,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .rotate(if (folderPickerOpen) -90f else 90f)
                     )
-                    selectedDisk.folders.forEach { folder ->
-                        val fullPath = buildFolderPath(selectedDisk.folders, folder.id)
-                        FilterChip(
-                            selected = targetParentFolderId == folder.id,
-                            onClick = { targetParentFolderId = folder.id },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFFECFDF5),
-                                selectedLabelColor = Emerald700
-                            ),
-                            label = { Text(fullPath.ifBlank { folder.name }, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+
+                if (folderPickerOpen) {
+                    val q = folderPickerQuery.trim().lowercase()
+                    val filteredFolders = sortedFolders.filter { (_, path) ->
+                        q.isBlank() || path.lowercase().contains(q)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White)
+                            .border(1.dp, BorderColor, RoundedCornerShape(10.dp))
+                    ) {
+                        OutlinedTextField(
+                            value = folderPickerQuery,
+                            onValueChange = { folderPickerQuery = it },
+                            placeholder = { Text("Cari folder...", fontSize = 12.sp) },
+                            leadingIcon = { Icon(AppIcons.Search, contentDescription = null, tint = Slate400, modifier = Modifier.size(16.dp)) },
+                            trailingIcon = {
+                                if (folderPickerQuery.isNotBlank()) {
+                                    IconButton(onClick = { folderPickerQuery = "" }) {
+                                        Icon(AppIcons.Close, contentDescription = "Hapus", modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().padding(8.dp)
                         )
+                        HorizontalDivider(color = BorderColor)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            val rootSelected = targetParentFolderId.isBlank()
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (rootSelected) Color(0xFFECFDF5) else Color.White)
+                                    .clickable {
+                                        targetParentFolderId = ""
+                                        folderPickerOpen = false
+                                        folderPickerQuery = ""
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 11.dp)
+                            ) {
+                                Text("Folder Utama (Root)", fontSize = 13.sp, fontWeight = if (rootSelected) FontWeight.SemiBold else FontWeight.Medium, color = if (rootSelected) Emerald700 else Slate900)
+                                if (rootSelected) Icon(AppIcons.Check, contentDescription = null, tint = Emerald600, modifier = Modifier.size(16.dp))
+                            }
+                            if (filteredFolders.isEmpty()) {
+                                Text("Tidak ada folder yang cocok.", fontSize = 12.sp, color = Slate500, modifier = Modifier.padding(14.dp))
+                            } else {
+                                filteredFolders.forEach { (folder, fullPath) ->
+                                    val active = targetParentFolderId == folder.id
+                                    HorizontalDivider(color = RowAlt)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(if (active) Color(0xFFECFDF5) else Color.White)
+                                            .clickable {
+                                                targetParentFolderId = folder.id
+                                                folderPickerOpen = false
+                                                folderPickerQuery = ""
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                            Icon(AppIcons.Folder, contentDescription = null, tint = if (active) Emerald600 else Color(0xFF0EA5E9), modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(fullPath, fontSize = 13.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, color = if (active) Emerald700 else Slate900, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        if (active) Icon(AppIcons.Check, contentDescription = null, tint = Emerald600, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             Button(
                 enabled = !loading && (shotUri != null || driveUri != null),
                 onClick = {
                     loading = true
+                    scanError = ""
+                    sheetPickerOpen = false
+                    folderPickerOpen = false
                     scope.launch {
                         val res = GeminiScannerService.scanImages(context, shotUri, driveUri, settings)
                         loading = false
@@ -268,9 +469,8 @@ internal fun ScanTab(
                             scanResult = it
                             selectedFolderIds = it.folders.map { f -> f.id }.toSet()
                             reviewDriveName = newSheetName.ifBlank { it.detectedDriveName }
-                            onNotify("${it.folders.size} folder berhasil dibaca dari gambar.", false)
                         }.onFailure {
-                            onNotify(it.message ?: "Gagal memindai screenshot.", true)
+                            scanError = it.message ?: "Gagal memindai screenshot."
                         }
                     }
                 },
@@ -279,6 +479,20 @@ internal fun ScanTab(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(if (loading) "Membaca Screenshot..." else "Analisa dengan Gemini AI", fontSize = 14.sp)
+            }
+            if (scanError.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    scanError,
+                    fontSize = 12.sp,
+                    color = Color(0xFFB91C1C),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFFEF2F2))
+                        .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                        .padding(10.dp)
+                )
             }
             Text(
                 "Model aktif: ${settings.geminiModel} (auto-fallback jika sibuk)",

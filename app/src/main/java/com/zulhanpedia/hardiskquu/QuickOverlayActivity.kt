@@ -2,7 +2,6 @@ package com.zulhanpedia.hardiskquu
 
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -418,9 +417,8 @@ private fun QuickOverlayContent(
                             repository.saveDisks(updated)
                             scope.launch {
                                 if (settings.autoSyncSheets && settings.webhookUrl.trim().startsWith("https://script.google.com/")) {
-                                    SheetsSyncService.syncAllDisks(updated, settings)
+                                    SheetsSyncService.syncAllDisks(updated, settings, repository.loadAuthSession().token)
                                 }
-                                Toast.makeText(context, "Tersimpan ke ${targetDisk.name}", Toast.LENGTH_SHORT).show()
                                 saving = false
                                 onClose()
                             }

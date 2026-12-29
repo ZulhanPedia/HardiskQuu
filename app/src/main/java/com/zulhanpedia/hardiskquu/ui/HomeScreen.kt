@@ -95,7 +95,6 @@ fun HomeScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
 
     var currentTab by remember { mutableStateOf(AppTab.CATALOG) }
     var disks by remember { mutableStateOf(repository.loadDisks()) }
@@ -115,7 +114,6 @@ fun HomeScreen(
     var confirmDeleteDisk by remember { mutableStateOf<HardDisk?>(null) }
     var confirmDeleteFolder by remember { mutableStateOf<Pair<String, FolderEntry>?>(null) }
     var previewMedia by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
-    var snackbarIsError by remember { mutableStateOf(false) }
     var isSyncingSheets by remember { mutableStateOf(false) }
     var isPullingSheets by remember { mutableStateOf(false) }
     var pendingPullDisks by remember { mutableStateOf<List<HardDisk>?>(null) }
@@ -167,15 +165,8 @@ fun HomeScreen(
         }
     }
 
-    fun notify(msg: String, error: Boolean = false) {
-        snackbarIsError = error
-        scope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(
-                message = msg,
-                duration = if (error) SnackbarDuration.Long else SnackbarDuration.Short
-            )
-        }
+    fun notify(@Suppress("UNUSED_PARAMETER") msg: String, @Suppress("UNUSED_PARAMETER") error: Boolean = false) {
+        // Popup snackbar dinonaktifkan; status sync & error tampil inline di halaman.
     }
 
     fun runSync(targetDisks: List<HardDisk>, targetSettings: AppSettings, isAuto: Boolean) {
@@ -349,17 +340,6 @@ fun HomeScreen(
 
     Scaffold(
         containerColor = CanvasBg,
-        snackbarHost = {
-            SnackbarHost(hostState = snackbarHostState) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = if (snackbarIsError) Color(0xFFB91C1C) else Slate900,
-                    contentColor = Color.White,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-            }
-        },
         topBar = {
             Surface(color = Color.White, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.statusBarsPadding()) {
