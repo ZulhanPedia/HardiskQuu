@@ -80,9 +80,14 @@ object CloudAuthService {
         return JSONObject(trimmed)
     }
 
+    private fun cleanSheetId(raw: String): String {
+        val trimmed = raw.trim()
+        return Regex("/spreadsheets/d/([a-zA-Z0-9_-]+)").find(trimmed)?.groupValues?.getOrNull(1) ?: trimmed
+    }
+
     internal fun settingsToConfigJson(settings: AppSettings): JSONObject = JSONObject()
         .put("spreadsheetName", settings.spreadsheetName.trim())
-        .put("spreadsheetId", settings.spreadsheetId.trim())
+        .put("spreadsheetId", cleanSheetId(settings.spreadsheetId))
         .put("webhookUrl", settings.webhookUrl.trim())
         .put("sheetNamePrefix", settings.sheetNamePrefix.trim())
         .put("includeIndexSheet", settings.includeIndexSheet)
@@ -94,13 +99,16 @@ object CloudAuthService {
 
     private fun parseSettings(cfg: JSONObject?, fallbackWebhook: String, current: AppSettings?): AppSettings {
         if (cfg == null) {
-            return (current ?: AppSettings()).copy(webhookUrl = fallbackWebhook.trim())
+            return (current ?: AppSettings()).copy(
+                webhookUrl = fallbackWebhook.trim(),
+                spreadsheetId = cleanSheetId(current?.spreadsheetId ?: "")
+            )
         }
         val remoteWebhook = cfg.optString("webhookUrl").trim()
         return AppSettings(
             spreadsheetName = cfg.optString("spreadsheetName", current?.spreadsheetName ?: "HardiskQuu_Database")
                 .ifBlank { current?.spreadsheetName ?: "HardiskQuu_Database" },
-            spreadsheetId = cfg.optString("spreadsheetId", current?.spreadsheetId ?: ""),
+            spreadsheetId = cleanSheetId(cfg.optString("spreadsheetId", current?.spreadsheetId ?: "")),
             webhookUrl = remoteWebhook.ifBlank { fallbackWebhook.trim() },
             sheetNamePrefix = cfg.optString("sheetNamePrefix", current?.sheetNamePrefix ?: ""),
             includeIndexSheet = if (cfg.has("includeIndexSheet")) cfg.optBoolean("includeIndexSheet", true) else (current?.includeIndexSheet ?: true),

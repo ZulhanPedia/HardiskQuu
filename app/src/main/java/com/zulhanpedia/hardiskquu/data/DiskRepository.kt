@@ -10,9 +10,14 @@ class DiskRepository(private val context: Context) {
     private val dataFile = File(context.filesDir, "hardiskquu_disks.json")
     private val prefs = context.getSharedPreferences("hardiskquu_settings", Context.MODE_PRIVATE)
 
+    private fun cleanSheetId(raw: String): String {
+        val trimmed = raw.trim()
+        return Regex("/spreadsheets/d/([a-zA-Z0-9_-]+)").find(trimmed)?.groupValues?.getOrNull(1) ?: trimmed
+    }
+
     fun loadSettings(): AppSettings = AppSettings(
         spreadsheetName = prefs.getString("spreadsheetName", BuildConfig.DEFAULT_SPREADSHEET_NAME) ?: "HardiskQuu_Database",
-        spreadsheetId = prefs.getString("spreadsheetId", BuildConfig.DEFAULT_SPREADSHEET_ID) ?: "",
+        spreadsheetId = cleanSheetId(prefs.getString("spreadsheetId", BuildConfig.DEFAULT_SPREADSHEET_ID) ?: ""),
         webhookUrl = prefs.getString("webhookUrl", BuildConfig.DEFAULT_WEBHOOK_URL) ?: "",
         sheetNamePrefix = prefs.getString("sheetNamePrefix", "") ?: "",
         includeIndexSheet = prefs.getBoolean("includeIndexSheet", true),
@@ -29,7 +34,7 @@ class DiskRepository(private val context: Context) {
     fun saveSettings(settings: AppSettings) {
         prefs.edit()
             .putString("spreadsheetName", settings.spreadsheetName)
-            .putString("spreadsheetId", settings.spreadsheetId)
+            .putString("spreadsheetId", cleanSheetId(settings.spreadsheetId))
             .putString("webhookUrl", settings.webhookUrl)
             .putString("sheetNamePrefix", settings.sheetNamePrefix)
             .putBoolean("includeIndexSheet", settings.includeIndexSheet)

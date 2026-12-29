@@ -16,7 +16,7 @@ val geminiKey: String = System.getenv("GEMINI_API_KEY")
 val defaultWebhook: String = (System.getenv("WEBHOOK_URL")
     ?: localProps.getProperty("WEBHOOK_URL", "")).ifBlank { "https://script.google.com/macros/s/AKfycbwxyYRLXgekX340dC80m0CWW-HE2cG99dI68fUI-xIPrvCKwJhZ4HySK-7dyw2KYsJo9w/exec" }
 val defaultSpreadsheetId: String = (System.getenv("SPREADSHEET_ID")
-    ?: localProps.getProperty("SPREADSHEET_ID", "")).ifBlank { "https://docs.google.com/spreadsheets/d/1twY5qlRldHfMqFJ9fFpnQj6UsAsufcRs7JsZw-t1Jl8/edit?hl=id&gid=0#gid=0" }
+    ?: localProps.getProperty("SPREADSHEET_ID", "")).ifBlank { "1twY5qlRldHfMqFJ9fFpnQj6UsAsufcRs7JsZw-t1Jl8" }
 
 android {
     namespace = "com.zulhanpedia.hardiskquu"

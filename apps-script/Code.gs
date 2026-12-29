@@ -46,8 +46,14 @@ function onOpen() {
     .addToUi();
 }
 
+function extractSpreadsheetId(raw) {
+  const s = String(raw || '').trim();
+  const m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+  return m ? m[1] : s;
+}
+
 function getWorkbook(overrideId) {
-  const id = String(overrideId || TARGET_SPREADSHEET_ID || '').trim();
+  const id = extractSpreadsheetId(overrideId || TARGET_SPREADSHEET_ID || '');
   if (id) {
     return SpreadsheetApp.openById(id);
   }
@@ -741,10 +747,11 @@ function readCloudConfig() {
   } catch (err) {
     saved = {};
   }
-  const ss = getWorkbook(saved.spreadsheetId || '');
+  const cleanSavedId = extractSpreadsheetId(saved.spreadsheetId || '');
+  const ss = getWorkbook(cleanSavedId);
   return {
     spreadsheetName: saved.spreadsheetName || ss.getName(),
-    spreadsheetId: saved.spreadsheetId || TARGET_SPREADSHEET_ID || ss.getId(),
+    spreadsheetId: cleanSavedId || extractSpreadsheetId(TARGET_SPREADSHEET_ID) || ss.getId(),
     webhookUrl: saved.webhookUrl || '',
     sheetNamePrefix: saved.sheetNamePrefix != null ? String(saved.sheetNamePrefix) : SHEET_PREFIX,
     includeIndexSheet: saved.includeIndexSheet !== false,
@@ -766,7 +773,7 @@ function writeCloudConfig(cfg) {
   }
   const merged = {
     spreadsheetName: cfg.spreadsheetName != null ? String(cfg.spreadsheetName).trim() : (existing.spreadsheetName || ''),
-    spreadsheetId: cfg.spreadsheetId != null ? String(cfg.spreadsheetId).trim() : (existing.spreadsheetId || ''),
+    spreadsheetId: cfg.spreadsheetId != null ? extractSpreadsheetId(cfg.spreadsheetId) : extractSpreadsheetId(existing.spreadsheetId || ''),
     webhookUrl: cfg.webhookUrl != null ? String(cfg.webhookUrl).trim() : (existing.webhookUrl || ''),
     sheetNamePrefix: cfg.sheetNamePrefix != null ? String(cfg.sheetNamePrefix).trim() : (existing.sheetNamePrefix || ''),
     includeIndexSheet: cfg.includeIndexSheet != null ? Boolean(cfg.includeIndexSheet) : (existing.includeIndexSheet !== false),

@@ -103,11 +103,12 @@ private fun QuickOverlayContent(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x880F172A))
+            .background(Color.Transparent)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) { onClose() }
+            .systemBarsPadding()
             .imePadding()
             .padding(horizontal = 16.dp, vertical = 28.dp)
     ) {

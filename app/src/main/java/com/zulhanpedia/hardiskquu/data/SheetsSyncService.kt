@@ -21,10 +21,14 @@ object SheetsSyncService {
                 "Isi URL Web App Google Apps Script di Pengaturan Spreadsheet."
             }
 
+            val cleanSheetId = Regex("/spreadsheets/d/([a-zA-Z0-9_-]+)")
+                .find(settings.spreadsheetId.trim())?.groupValues?.getOrNull(1)
+                ?: settings.spreadsheetId.trim()
+
             val payload = JSONObject()
                 .put("app", "HardiskQuu")
                 .put("spreadsheetName", settings.spreadsheetName)
-                .put("spreadsheetId", settings.spreadsheetId)
+                .put("spreadsheetId", cleanSheetId)
                 .put("includeIndexSheet", settings.includeIndexSheet)
             if (sessionToken.isNotBlank()) {
                 payload.put("sessionToken", sessionToken)
@@ -127,9 +131,12 @@ object SheetsSyncService {
             require(webhook.startsWith("https://script.google.com/")) {
                 "Isi URL Web App Google Apps Script terlebih dahulu."
             }
+            val cleanSheetId = Regex("/spreadsheets/d/([a-zA-Z0-9_-]+)")
+                .find(settings.spreadsheetId.trim())?.groupValues?.getOrNull(1)
+                ?: settings.spreadsheetId.trim()
             val sep = if (webhook.contains("?")) "&" else "?"
-            val idParam = if (settings.spreadsheetId.isNotBlank()) {
-                "&spreadsheetId=" + URLEncoder.encode(settings.spreadsheetId.trim(), "UTF-8")
+            val idParam = if (cleanSheetId.isNotBlank()) {
+                "&spreadsheetId=" + URLEncoder.encode(cleanSheetId, "UTF-8")
             } else ""
             val tokenParam = if (sessionToken.isNotBlank()) {
                 "&sessionToken=" + URLEncoder.encode(sessionToken.trim(), "UTF-8")
