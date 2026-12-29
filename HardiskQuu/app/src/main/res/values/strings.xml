@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">HardiskQuu</string>
+    <string name="widget_label">HardiskQuu Cepat</string>
+    <string name="widget_desc">Cari folder, catat cepat dengan AI, atau buka Scan AI dari layar utama.</string>
+</resources>
