@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.util.LruCache
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -571,6 +572,12 @@ private fun openImageStream(context: Context, uriString: String): InputStream? {
         else -> context.contentResolver.openInputStream(uri)
     }
 }
+
+internal fun createCameraCaptureUri(context: Context): Uri? = runCatching {
+    val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+    val outFile = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+}.getOrNull()
 
 internal fun saveImageLocally(context: Context, uri: Uri, prefix: String, maxDim: Int = 1440): String? {
     val mediaDir = File(context.filesDir, "media").apply { mkdirs() }

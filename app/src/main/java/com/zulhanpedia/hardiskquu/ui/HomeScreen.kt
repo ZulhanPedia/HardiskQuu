@@ -1,11 +1,14 @@
 package com.zulhanpedia.hardiskquu.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -423,43 +426,96 @@ fun HomeScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        val diskSnapshot = activeDisk
-        if (uri != null && diskSnapshot != null) {
-            scope.launch {
-                val savedUri = withContext(Dispatchers.IO) { saveImageLocally(context, uri, "drive") }
-                if (savedUri != null) {
-                    if (diskSnapshot.drivePhotoUri.isNotBlank() && diskSnapshot.drivePhotoUri != savedUri) {
-                        deleteLocalImageIfOwned(context, diskSnapshot.drivePhotoUri)
-                    }
-                    persist(
-                        latestDisks.map { if (it.id == diskSnapshot.id) it.copy(drivePhotoUri = savedUri) else it },
-                        autoSync = false
+    var showPhotoSourceDialog by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraDiskId by remember { mutableStateOf("") }
+
+    fun saveAndUploadDrivePhoto(uri: Uri, diskSnapshot: HardDisk) {
+        scope.launch {
+            val savedUri = withContext(Dispatchers.IO) { saveImageLocally(context, uri, "drive") }
+            if (savedUri != null) {
+                if (diskSnapshot.drivePhotoUri.isNotBlank() && diskSnapshot.drivePhotoUri != savedUri) {
+                    deleteLocalImageIfOwned(context, diskSnapshot.drivePhotoUri)
+                }
+                persist(
+                    latestDisks.map { if (it.id == diskSnapshot.id) it.copy(drivePhotoUri = savedUri) else it },
+                    autoSync = false
+                )
+                if (latestSettings.webhookUrl.trim().startsWith("https://script.google.com/")) {
+                    val upRes = SheetsSyncService.uploadDiskPhoto(
+                        context = context,
+                        sheetName = diskSnapshot.sheetName,
+                        diskName = diskSnapshot.name,
+                        kind = "drive",
+                        localUriString = savedUri,
+                        clear = false,
+                        settings = latestSettings,
+                        sessionToken = latestAuth.token
                     )
-                    if (latestSettings.webhookUrl.trim().startsWith("https://script.google.com/")) {
-                        val upRes = SheetsSyncService.uploadDiskPhoto(
-                            context = context,
-                            sheetName = diskSnapshot.sheetName,
-                            diskName = diskSnapshot.name,
-                            kind = "drive",
-                            localUriString = savedUri,
-                            clear = false,
-                            settings = latestSettings,
-                            sessionToken = latestAuth.token
-                        )
-                        upRes.onSuccess { cloudUrl ->
-                            if (cloudUrl.isNotBlank()) {
-                                persist(
-                                    latestDisks.map { if (it.id == diskSnapshot.id) it.copy(drivePhotoUri = cloudUrl) else it },
-                                    autoSync = false
-                                )
-                            }
-                        }.onFailure { err ->
-                            syncError = err.message ?: "Foto tersimpan lokal (belum tersinkron ke Drive)."
+                    upRes.onSuccess { cloudUrl ->
+                        if (cloudUrl.isNotBlank()) {
+                            persist(
+                                latestDisks.map { if (it.id == diskSnapshot.id) it.copy(drivePhotoUri = cloudUrl) else it },
+                                autoSync = false
+                            )
                         }
+                    }.onFailure { err ->
+                        syncError = err.message ?: "Foto tersimpan lokal (belum tersinkron ke Drive)."
                     }
                 }
             }
+        }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        val diskSnapshot = activeDisk
+        if (uri != null && diskSnapshot != null) {
+            saveAndUploadDrivePhoto(uri, diskSnapshot)
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val capturedUri = pendingCameraUri
+        val targetId = pendingCameraDiskId
+        pendingCameraUri = null
+        pendingCameraDiskId = ""
+        if (success && capturedUri != null) {
+            val diskSnapshot = latestDisks.find { it.id == targetId } ?: activeDisk
+            if (diskSnapshot != null) {
+                saveAndUploadDrivePhoto(capturedUri, diskSnapshot)
+            }
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val targetUri = pendingCameraUri ?: createCameraCaptureUri(context)
+            if (targetUri != null) {
+                pendingCameraUri = targetUri
+                cameraLauncher.launch(targetUri)
+            } else {
+                syncError = "Gagal menyiapkan penyimpanan sementara kamera."
+            }
+        } else {
+            pendingCameraUri = null
+            pendingCameraDiskId = ""
+            syncError = "Izin kamera diperlukan untuk memfoto hardisk secara langsung."
+        }
+    }
+
+    fun launchCameraForDisk(disk: HardDisk) {
+        val targetUri = createCameraCaptureUri(context)
+        if (targetUri == null) {
+            syncError = "Gagal membuka kamera. Periksa penyimpanan perangkat."
+            return
+        }
+        pendingCameraDiskId = disk.id
+        pendingCameraUri = targetUri
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            cameraLauncher.launch(targetUri)
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -765,7 +821,7 @@ fun HomeScreen(
                     onPhotoClick = {
                         val uri = activeDisk?.drivePhotoUri ?: ""
                         if (uri.isNotBlank()) previewMedia = Triple("Foto Hardisk", uri, true)
-                        else photoPicker.launch("image/*")
+                        else showPhotoSourceDialog = true
                     },
                     onScreenshotClick = {
                         val uri = activeDisk?.screenshotUri ?: ""
@@ -1116,7 +1172,7 @@ fun HomeScreen(
             uri = uri,
             onDismiss = { previewMedia = null },
             onReplace = {
-                if (isPhoto) photoPicker.launch("image/*") else screenshotPicker.launch("image/*")
+                if (isPhoto) showPhotoSourceDialog = true else screenshotPicker.launch("image/*")
             },
             onRemove = {
                 val diskSnapshot = activeDisk
@@ -1145,6 +1201,56 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+            }
+        )
+    }
+
+    if (showPhotoSourceDialog && activeDisk != null) {
+        val targetDisk = activeDisk
+        AlertDialog(
+            onDismissRequest = { showPhotoSourceDialog = false },
+            containerColor = Color.White,
+            title = {
+                Text("Foto Hardisk", fontWeight = FontWeight.Bold, color = Slate900)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Pilih cara menambahkan foto fisik untuk "${targetDisk.name}".",
+                        fontSize = 13.sp,
+                        color = Slate500
+                    )
+                    Button(
+                        onClick = {
+                            showPhotoSourceDialog = false
+                            launchCameraForDisk(targetDisk)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Icon(AppIcons.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Ambil Foto (Kamera)", fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showPhotoSourceDialog = false
+                            photoPicker.launch("image/*")
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Icon(AppIcons.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp), tint = Slate700)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Pilih dari Galeri", color = Slate900, fontWeight = FontWeight.Medium)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPhotoSourceDialog = false }) {
+                    Text("Batal", color = Slate500)
                 }
             }
         )

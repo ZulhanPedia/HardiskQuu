@@ -1,8 +1,11 @@
 package com.zulhanpedia.hardiskquu.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -95,6 +98,45 @@ internal fun ScanTab(
 
     val pickShot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) shotUri = it }
     val pickDrive = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) driveUri = it }
+    var showDrivePhotoSource by remember { mutableStateOf(false) }
+    var pendingDriveCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    val driveCameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val captured = pendingDriveCameraUri
+        pendingDriveCameraUri = null
+        if (ok && captured != null) {
+            driveUri = captured
+        }
+    }
+
+    val driveCameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val uri = pendingDriveCameraUri ?: createCameraCaptureUri(context)
+            if (uri != null) {
+                pendingDriveCameraUri = uri
+                driveCameraLauncher.launch(uri)
+            }
+        } else {
+            pendingDriveCameraUri = null
+            onNotify("Izin kamera diperlukan untuk memfoto hardisk.", true)
+        }
+    }
+
+    fun launchScanCamera() {
+        val uri = createCameraCaptureUri(context)
+        if (uri == null) {
+            onNotify("Gagal menyiapkan kamera.", true)
+            return
+        }
+        pendingDriveCameraUri = uri
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            driveCameraLauncher.launch(uri)
+        } else {
+            driveCameraPermLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
     val hasKey = settings.geminiApiKey.isNotBlank() || BuildConfig.GEMINI_API_KEY.isNotBlank()
 
     Column(
@@ -155,7 +197,7 @@ internal fun ScanTab(
                     }
                 }
                 Box(modifier = Modifier.weight(1f)) {
-                    MediaCard("2. Foto Hardisk", driveUri?.toString() ?: "", true, { pickDrive.launch("image/*") }, Modifier.fillMaxWidth())
+                    MediaCard("2. Foto Hardisk", driveUri?.toString() ?: "", true, { showDrivePhotoSource = true }, Modifier.fillMaxWidth())
                     if (driveUri != null) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -171,6 +213,55 @@ internal fun ScanTab(
                         }
                     }
                 }
+            }
+
+            if (showDrivePhotoSource) {
+                AlertDialog(
+                    onDismissRequest = { showDrivePhotoSource = false },
+                    containerColor = Color.White,
+                    title = {
+                        Text("Foto Hardisk", fontWeight = FontWeight.Bold, color = Slate900)
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                "Pilih cara menambahkan foto fisik hardisk.",
+                                fontSize = 13.sp,
+                                color = Slate500
+                            )
+                            Button(
+                                onClick = {
+                                    showDrivePhotoSource = false
+                                    launchScanCamera()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().height(46.dp)
+                            ) {
+                                Icon(AppIcons.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Ambil Foto (Kamera)", fontWeight = FontWeight.SemiBold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    showDrivePhotoSource = false
+                                    pickDrive.launch("image/*")
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().height(46.dp)
+                            ) {
+                                Icon(AppIcons.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp), tint = Slate700)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Pilih dari Galeri", color = Slate900, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showDrivePhotoSource = false }) {
+                            Text("Batal", color = Slate500)
+                        }
+                    }
+                )
             }
 
             Spacer(Modifier.height(18.dp))
