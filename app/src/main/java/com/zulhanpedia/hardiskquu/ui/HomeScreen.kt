@@ -24,18 +24,27 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -87,6 +96,11 @@ private enum class FolderSort(val label: String) {
     RECENT("Terbaru")
 }
 
+private enum class FolderViewMode(val key: String, val label: String) {
+    TREE("tree", "Daftar"),
+    GRID("grid", "Ikon")
+}
+
 internal fun sharePlainText(context: Context, title: String, body: String) {
     runCatching {
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -119,6 +133,7 @@ fun HomeScreen(
         mutableStateOf(!repository.loadAuthSession().isLoggedIn && !repository.loadSkippedLogin() && disks.isEmpty())
     }
     var lastSyncedAt by remember { mutableStateOf(repository.loadLastSyncedAt()) }
+    var folderViewMode by remember { mutableStateOf(repository.loadFolderViewMode()) }
     var activeSheetId by remember { mutableStateOf("ALL") }
     var currentFolderId by remember { mutableStateOf("") }
     var highlightedFolderId by remember { mutableStateOf("") }
@@ -670,6 +685,11 @@ fun HomeScreen(
                     searchQuery = searchQuery,
                     lastSyncedAt = lastSyncedAt,
                     isPullingSheets = isPullingSheets,
+                    folderViewMode = folderViewMode,
+                    onChangeFolderViewMode = { mode ->
+                        folderViewMode = mode
+                        repository.saveFolderViewMode(mode)
+                    },
                     onSearchChange = { searchQuery = it },
                     onSelectSheet = { id ->
                         focusManager.clearFocus()
@@ -971,7 +991,8 @@ fun HomeScreen(
                                     category = newCategory,
                                     sizeText = newSize,
                                     itemNote = newNote,
-                                    parentId = newParentId
+                                    parentId = newParentId,
+                                    addedVia = if (f.addedVia == "auto_parent") "manual" else f.addedVia
                                 ) else f
                             }
                         )
@@ -1159,6 +1180,8 @@ private fun CatalogTab(
     searchQuery: String,
     lastSyncedAt: String,
     isPullingSheets: Boolean = false,
+    folderViewMode: String = "tree",
+    onChangeFolderViewMode: (String) -> Unit = {},
     onSearchChange: (String) -> Unit,
     onSelectSheet: (String) -> Unit,
     onOpenFolder: (String, String, String) -> Unit,
@@ -1178,7 +1201,7 @@ private fun CatalogTab(
     var quickSize by remember { mutableStateOf("") }
     var searchScope by remember { mutableStateOf(SearchScope.ALL) }
     var showScopeFilters by remember { mutableStateOf(false) }
-    val totalFolders = disks.sumOf { it.folders.size }
+    val totalFolders = disks.sumOf { d -> d.folders.count { it.addedVia != "auto_parent" } }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -1461,6 +1484,8 @@ private fun CatalogTab(
                     activeDisk = activeDisk,
                     currentFolderId = currentFolderId,
                     highlightedFolderId = highlightedFolderId,
+                    folderViewMode = folderViewMode,
+                    onChangeFolderViewMode = onChangeFolderViewMode,
                     quickFolder = quickFolder,
                     quickSize = quickSize,
                     onQuickFolderChange = { quickFolder = it },
@@ -1762,7 +1787,7 @@ private fun SummarySheetList(
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Text(
-                                        "${d.folders.size} folder",
+                                        "${d.folders.count { it.addedVia != "auto_parent" }} folder",
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = Emerald700,
@@ -1796,11 +1821,105 @@ private fun SummarySheetList(
     }
 }
 
+private data class FlatTreeRow(
+    val folder: FolderEntry,
+    val visualDepth: Int,
+    val directChildCount: Int,
+    val totalDescendantCount: Int
+)
+
+@Composable
+private fun FinderFolderGraphic(
+    size: Dp,
+    open: Boolean = false,
+    hasChildren: Boolean = false,
+    isVirtual: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val backColor = if (isVirtual) Color(0xFF94A3B8) else Color(0xFF2E8AD6)
+    val bodyColor = when {
+        isVirtual -> Color(0xFFCBD5E1)
+        open -> Color(0xFF6CC0FC)
+        else -> Color(0xFF57B0F7)
+    }
+    val edgeColor = if (isVirtual) Color(0xFFE2E8F0) else Color(0xFF8AD0FF)
+
+    androidx.compose.foundation.Canvas(
+        modifier = modifier.size(width = size, height = size * 0.84f)
+    ) {
+        val sx = this.size.width / 64f
+        val sy = this.size.height / 54f
+        val backPath = Path().apply {
+            moveTo(2f * sx, 8f * sy)
+            cubicTo(2f * sx, 4.7f * sy, 4.7f * sx, 2f * sy, 8f * sx, 2f * sy)
+            lineTo(21.2f * sx, 2f * sy)
+            cubicTo(23.0f * sx, 2f * sy, 24.7f * sx, 2.8f * sy, 25.9f * sx, 4.2f * sy)
+            lineTo(28.6f * sx, 7.65f * sy)
+            cubicTo(29.4f * sx, 8.6f * sy, 30.5f * sx, 9.15f * sy, 31.7f * sx, 9.15f * sy)
+            lineTo(56f * sx, 9.15f * sy)
+            cubicTo(59.3f * sx, 9.15f * sy, 62f * sx, 11.8f * sy, 62f * sx, 15.15f * sy)
+            lineTo(62f * sx, 45f * sy)
+            cubicTo(62f * sx, 48.9f * sy, 58.9f * sx, 52f * sy, 55f * sx, 52f * sy)
+            lineTo(9f * sx, 52f * sy)
+            cubicTo(5.1f * sx, 52f * sy, 2f * sx, 48.9f * sy, 2f * sx, 45f * sy)
+            close()
+        }
+        drawPath(backPath, color = backColor)
+
+        if (hasChildren) {
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.88f),
+                topLeft = Offset(7f * sx, 12f * sy),
+                size = Size(50f * sx, 10f * sy),
+                cornerRadius = CornerRadius(2f * sx, 2f * sy)
+            )
+        }
+
+        if (open) {
+            val frontOpen = Path().apply {
+                moveTo(1f * sx, 21f * sy)
+                cubicTo(1f * sx, 18.2f * sy, 3.2f * sx, 16f * sy, 6f * sx, 16f * sy)
+                lineTo(58f * sx, 16f * sy)
+                cubicTo(60.8f * sx, 16f * sy, 63f * sx, 18.2f * sy, 63f * sx, 21f * sy)
+                lineTo(60.8f * sx, 46.2f * sy)
+                cubicTo(60.4f * sx, 49.5f * sy, 57.7f * sx, 52f * sy, 54.3f * sx, 52f * sy)
+                lineTo(9.7f * sx, 52f * sy)
+                cubicTo(6.3f * sx, 52f * sy, 3.6f * sx, 49.5f * sy, 3.2f * sx, 46.2f * sy)
+                close()
+            }
+            drawPath(frontOpen, color = bodyColor)
+            drawLine(
+                color = edgeColor.copy(alpha = 0.9f),
+                start = Offset(6f * sx, 17.2f * sy),
+                end = Offset(58f * sx, 17.2f * sy),
+                strokeWidth = 1.6f * sy,
+                cap = StrokeCap.Round
+            )
+        } else {
+            drawRoundRect(
+                color = bodyColor,
+                topLeft = Offset(2f * sx, 12f * sy),
+                size = Size(60f * sx, 40f * sy),
+                cornerRadius = CornerRadius(6f * sx, 6f * sy)
+            )
+            drawLine(
+                color = edgeColor.copy(alpha = 0.9f),
+                start = Offset(7f * sx, 13.5f * sy),
+                end = Offset(57f * sx, 13.5f * sy),
+                strokeWidth = 1.6f * sy,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
 @Composable
 private fun ActiveDiskSheetBody(
     activeDisk: HardDisk,
     currentFolderId: String,
     highlightedFolderId: String,
+    folderViewMode: String,
+    onChangeFolderViewMode: (String) -> Unit,
     quickFolder: String,
     quickSize: String,
     onQuickFolderChange: (String) -> Unit,
@@ -1819,8 +1938,49 @@ private fun ActiveDiskSheetBody(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var sortMode by remember { mutableStateOf(FolderSort.NAME) }
+    var diskQuery by remember { mutableStateOf("") }
+    var expandedIds by remember(activeDisk.id) { mutableStateOf(setOf<String>()) }
+    var selectedGridId by remember(activeDisk.id, currentFolderId) { mutableStateOf("") }
+
+    val viewMode = if (folderViewMode == FolderViewMode.GRID.key) FolderViewMode.GRID else FolderViewMode.TREE
 
     val byId = remember(activeDisk.folders) { activeDisk.folders.associateBy { it.id } }
+
+    // Safe children map: orphans whose parentId doesn't exist are placed under root ""
+    val childrenByParent = remember(activeDisk.folders, sortMode) {
+        val grouped = activeDisk.folders.groupBy { f ->
+            if (f.parentId.isNotBlank() && f.parentId in byId && f.parentId != f.id) f.parentId else ""
+        }
+        grouped.mapValues { (_, list) ->
+            when (sortMode) {
+                FolderSort.NAME -> list.sortedBy { it.name.lowercase() }
+                FolderSort.SIZE -> list.sortedByDescending { parseSizeToMb(it.sizeText) }
+                FolderSort.RECENT -> list.reversed()
+            }
+        }
+    }
+
+    val descendantCounts = remember(childrenByParent) {
+        val memo = mutableMapOf<String, Int>()
+        fun count(id: String, visiting: MutableSet<String>): Int {
+            memo[id]?.let { return it }
+            if (!visiting.add(id)) return 0
+            val kids = childrenByParent[id].orEmpty()
+            var total = 0
+            for (k in kids) {
+                if (k.addedVia != "auto_parent") total += 1
+                total += count(k.id, visiting)
+            }
+            visiting.remove(id)
+            memo[id] = total
+            return total
+        }
+        for (f in activeDisk.folders) {
+            count(f.id, mutableSetOf())
+        }
+        memo
+    }
+
     val breadcrumbs = remember(activeDisk.folders, currentFolderId) {
         val list = mutableListOf<FolderEntry>()
         var cur: String? = currentFolderId.ifBlank { null }
@@ -1832,23 +1992,131 @@ private fun ActiveDiskSheetBody(
         }
         list.reversed()
     }
-    val visibleFolders = remember(activeDisk.folders, currentFolderId, sortMode) {
-        val filtered = activeDisk.folders.filter { it.parentId == currentFolderId }
-        when (sortMode) {
-            FolderSort.NAME -> filtered.sortedBy { it.name.lowercase() }
-            FolderSort.SIZE -> filtered.sortedByDescending { parseSizeToMb(it.sizeText) }
-            FolderSort.RECENT -> filtered.reversed()
-        }
-    }
-    val quickAddIndex = 4 + (if (visibleFolders.isEmpty()) 1 else visibleFolders.size)
-    val currentFolderName = byId[currentFolderId]?.name
 
-    LaunchedEffect(highlightedFolderId, visibleFolders) {
-        if (highlightedFolderId.isNotBlank()) {
-            val targetIdx = visibleFolders.indexOfFirst { it.id == highlightedFolderId }
+    val rootKey = if (currentFolderId.isNotBlank() && currentFolderId in byId) currentFolderId else ""
+    val baseChildren = childrenByParent[rootKey].orEmpty()
+    val queryTrim = diskQuery.trim().lowercase()
+
+    // Recursive filter: keeps ancestors whenever any descendant matches
+    val filterResult = remember(childrenByParent, baseChildren, queryTrim) {
+        val keptIds = mutableSetOf<String>()
+        val autoExpand = mutableSetOf<String>()
+        if (queryTrim.isNotBlank()) {
+            fun visit(f: FolderEntry): Boolean {
+                val selfMatch =
+                    f.name.lowercase().contains(queryTrim) ||
+                        f.rawName.lowercase().contains(queryTrim) ||
+                        f.category.lowercase().contains(queryTrim) ||
+                        f.itemNote.lowercase().contains(queryTrim)
+                var childMatched = false
+                for (c in childrenByParent[f.id].orEmpty()) {
+                    if (visit(c)) childMatched = true
+                }
+                if (childMatched) autoExpand.add(f.id)
+                if (selfMatch || childMatched) {
+                    keptIds.add(f.id)
+                    return true
+                }
+                return false
+            }
+            for (root in baseChildren) {
+                visit(root)
+            }
+        }
+        keptIds to autoExpand
+    }
+    val keptIds = filterResult.first
+    val autoExpandIds = filterResult.second
+
+    val expandableIdsInView = remember(childrenByParent, baseChildren, queryTrim, keptIds) {
+        val ids = mutableListOf<String>()
+        fun walk(list: List<FolderEntry>) {
+            for (f in list) {
+                if (queryTrim.isNotBlank() && f.id !in keptIds) continue
+                val kids = childrenByParent[f.id].orEmpty().filter { queryTrim.isBlank() || it.id in keptIds }
+                if (kids.isNotEmpty()) {
+                    ids.add(f.id)
+                    walk(kids)
+                }
+            }
+        }
+        walk(baseChildren)
+        ids
+    }
+    val allExpanded = expandableIdsInView.isNotEmpty() && expandableIdsInView.all { it in expandedIds }
+
+    val treeRows = remember(childrenByParent, baseChildren, expandedIds, queryTrim, keptIds, autoExpandIds, descendantCounts) {
+        val rows = mutableListOf<FlatTreeRow>()
+        val visited = mutableSetOf<String>()
+        fun walk(list: List<FolderEntry>, depth: Int) {
+            for (f in list) {
+                if (queryTrim.isNotBlank() && f.id !in keptIds) continue
+                if (!visited.add(f.id)) continue
+                val kids = childrenByParent[f.id].orEmpty()
+                rows.add(
+                    FlatTreeRow(
+                        folder = f,
+                        visualDepth = depth,
+                        directChildCount = kids.size,
+                        totalDescendantCount = descendantCounts[f.id] ?: kids.size
+                    )
+                )
+                val isOpen = f.id in expandedIds || (queryTrim.isNotBlank() && f.id in autoExpandIds)
+                if (isOpen && kids.isNotEmpty()) {
+                    walk(kids, depth + 1)
+                }
+            }
+        }
+        walk(baseChildren, 0)
+        rows
+    }
+
+    val gridFolders = remember(baseChildren, queryTrim, keptIds) {
+        if (queryTrim.isBlank()) baseChildren else baseChildren.filter { it.id in keptIds }
+    }
+    val gridChunks = remember(gridFolders) { gridFolders.chunked(3) }
+
+    val realTotalCount = remember(activeDisk.folders) { activeDisk.folders.count { it.addedVia != "auto_parent" } }
+    val rootFolderCount = remember(childrenByParent) { childrenByParent[""].orEmpty().size }
+    val subfolderEntryCount = remember(activeDisk.folders, byId) {
+        activeDisk.folders.count { it.addedVia != "auto_parent" && it.parentId.isNotBlank() && it.parentId in byId }
+    }
+
+    val currentFolderName = byId[currentFolderId]?.name
+    val bodyItemCount = if (viewMode == FolderViewMode.TREE) {
+        if (treeRows.isEmpty()) 1 else treeRows.size
+    } else {
+        if (gridChunks.isEmpty()) 1 else gridChunks.size
+    }
+    val quickAddIndex = 3 + bodyItemCount
+    val latestTreeRows by rememberUpdatedState(treeRows)
+    val latestGridChunks by rememberUpdatedState(gridChunks)
+
+    // Auto-expand ancestor path when navigating from global search
+    LaunchedEffect(highlightedFolderId, activeDisk.folders) {
+        if (highlightedFolderId.isNotBlank() && highlightedFolderId in byId) {
+            diskQuery = ""
+            val ancestors = mutableSetOf<String>()
+            var cur = byId[highlightedFolderId]?.parentId.orEmpty()
+            val seen = mutableSetOf<String>()
+            while (cur.isNotBlank() && seen.add(cur)) {
+                ancestors.add(cur)
+                cur = byId[cur]?.parentId.orEmpty()
+            }
+            if (ancestors.isNotEmpty()) {
+                expandedIds = expandedIds + ancestors
+            }
+            if (viewMode == FolderViewMode.GRID) {
+                selectedGridId = highlightedFolderId
+            }
+            delay(160)
+            val targetIdx = if (viewMode == FolderViewMode.TREE) {
+                latestTreeRows.indexOfFirst { it.folder.id == highlightedFolderId }
+            } else {
+                latestGridChunks.indexOfFirst { row -> row.any { it.id == highlightedFolderId } }
+            }
             if (targetIdx >= 0) {
-                delay(120)
-                listState.animateScrollToItem(4 + targetIdx)
+                listState.animateScrollToItem(3 + targetIdx)
             }
         }
     }
@@ -1934,192 +2202,570 @@ private fun ActiveDiskSheetBody(
             }
         }
 
+        // Finder-style Toolbar (Title + Daftar/Ikon switcher + Search + Sort)
         item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                    .background(Color.White)
+                    .background(Color(0xFFF8FAFC))
                     .border(1.dp, BorderColor, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    if (currentFolderId.isNotBlank()) {
-                        Icon(
-                            AppIcons.ArrowBack,
-                            contentDescription = "Naik",
-                            tint = Emerald700,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clickable { onOpenFolder(byId[currentFolderId]?.parentId ?: "") }
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(
-                        if (currentFolderName != null) "Isi: $currentFolderName" else "Daftar Folder",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Slate900,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Text("${visibleFolders.size} item", fontSize = 12.sp, color = Slate500)
-            }
-        }
-
-        item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color.White)
-                    .border(0.5.dp, BorderColor)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Text("Urut:", fontSize = 11.sp, color = Slate500)
-                FolderSort.entries.forEach { mode ->
-                    val active = sortMode == mode
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (active) Color(0xFFECFDF5) else RowAlt)
-                            .border(1.dp, if (active) Color(0xFFA7F3D0) else BorderColor, RoundedCornerShape(6.dp))
-                            .clickable { sortMode = mode }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(mode.label, fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, color = if (active) Emerald700 else Slate700)
-                    }
-                }
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(RowAlt)
-                    .border(width = 1.dp, color = BorderColor)
-                    .padding(horizontal = 14.dp, vertical = 7.dp)
-            ) {
-                Text("Nama", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Slate500, modifier = Modifier.weight(1f))
-                Text("Ukuran", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Slate500, modifier = Modifier.width(58.dp))
-                Spacer(Modifier.width(72.dp))
-            }
-        }
-
-        if (visibleFolders.isEmpty()) {
-            item {
-                Text(
-                    if (currentFolderId.isNotBlank())
-                        "Belum ada subfolder di sini. Tambah manual di bawah atau scan screenshot lewat tab Scan AI lalu pilih folder '${currentFolderName ?: ""}'."
-                    else
-                        "Belum ada folder. Gunakan menu Scan AI di bawah atau tambah manual.",
-                    fontSize = 12.sp,
-                    color = Slate500,
-                    modifier = Modifier.fillMaxWidth().background(Color.White).border(1.dp, BorderColor).padding(18.dp)
-                )
-            }
-        } else {
-            items(visibleFolders.size, key = { idx -> visibleFolders[idx].id }) { idx ->
-                val folder = visibleFolders[idx]
-                val childCount = activeDisk.folders.count { it.parentId == folder.id }
-                val isHighlighted = highlightedFolderId.isNotBlank() && folder.id == highlightedFolderId
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min)
-                        .background(
-                            when {
-                                isHighlighted -> Color(0xFFECFDF5)
-                                idx % 2 == 1 -> RowAlt
-                                else -> Color.White
-                            }
-                        )
-                        .border(
-                            width = if (isHighlighted) 1.5.dp else 0.5.dp,
-                            color = if (isHighlighted) Color(0xFF10B981) else BorderColor
-                        )
-                        .clickable { onOpenFolder(folder.id) }
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (isHighlighted) {
-                        Box(
-                            modifier = Modifier
-                                .width(4.dp)
-                                .fillMaxHeight()
-                                .background(Emerald600)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        if (currentFolderId.isNotBlank()) {
+                            Icon(
+                                AppIcons.ArrowBack,
+                                contentDescription = "Naik",
+                                tint = Emerald700,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clickable { onOpenFolder(byId[currentFolderId]?.parentId ?: "") }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            if (currentFolderName != null) currentFolderName else "Struktur Folder",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Slate900,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(Modifier.width(8.dp))
+                    // Segmented View Mode Toggle: Daftar / Ikon
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0xFFE2E8F0).copy(alpha = 0.7f))
+                            .padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        FolderViewMode.entries.forEach { mode ->
+                            val active = viewMode == mode
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (active) Color.White else Color.Transparent)
+                                    .clickable { onChangeFolderViewMode(mode.key) }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    mode.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (active) Slate900 else Slate500
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Inline Search inside active disk
+                OutlinedTextField(
+                    value = diskQuery,
+                    onValueChange = { diskQuery = it },
+                    placeholder = {
+                        Text(
+                            "Cari folder atau subfolder di sini...",
+                            fontSize = 12.sp,
+                            color = Slate400,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(AppIcons.Search, contentDescription = null, tint = Slate400, modifier = Modifier.size(16.dp))
+                    },
+                    trailingIcon = {
+                        if (diskQuery.isNotBlank()) {
+                            IconButton(onClick = { diskQuery = "" }, modifier = Modifier.size(28.dp)) {
+                                Icon(AppIcons.Close, contentDescription = "Hapus", modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White,
+                        focusedBorderColor = Emerald600,
+                        unfocusedBorderColor = BorderColor
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Sort chips + Expand/Collapse all
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())
+                    ) {
+                        FolderSort.entries.forEach { mode ->
+                            val active = sortMode == mode
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (active) MintSoft else Color.White)
+                                    .border(1.dp, if (active) Emerald600.copy(alpha = 0.5f) else BorderColor, RoundedCornerShape(6.dp))
+                                    .clickable { sortMode = mode }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    mode.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) Emerald700 else Slate700
+                                )
+                            }
+                        }
+                    }
+                    if (viewMode == FolderViewMode.TREE && expandableIdsInView.isNotEmpty()) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (allExpanded) "Tutup semua" else "Buka semua",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Emerald700,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    expandedIds = if (allExpanded) emptySet() else expandableIdsInView.toSet()
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Column header for TREE mode (quiet Finder header)
+        item {
+            if (viewMode == FolderViewMode.TREE) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .border(width = 0.5.dp, color = BorderColor)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Nama Folder", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Slate500)
+                    Text(
+                        "$rootFolderCount utama" + if (subfolderEntryCount > 0) " · $subfolderEntryCount sub" else "",
+                        fontSize = 11.sp,
+                        color = Slate400
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(0.dp))
+            }
+        }
+
+        // BODY: TREE (Nested Finder List) or GRID (Finder Icon Grid)
+        if (viewMode == FolderViewMode.TREE) {
+            if (treeRows.isEmpty()) {
+                item {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White)
+                            .border(0.5.dp, BorderColor)
+                            .padding(horizontal = 20.dp, vertical = 26.dp)
+                    ) {
+                        FinderFolderGraphic(size = 38.dp, isVirtual = true)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            when {
+                                queryTrim.isNotBlank() -> "Tidak ada folder yang cocok."
+                                currentFolderId.isNotBlank() -> "Belum ada subfolder di '${currentFolderName ?: ""}'."
+                                else -> "Belum ada folder tercatat."
+                            },
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Slate700
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            "Tambahkan manual di bawah atau gunakan tab Scan AI.",
+                            fontSize = 11.5.sp,
+                            color = Slate500
+                        )
+                    }
+                }
+            } else {
+                items(treeRows.size, key = { idx -> treeRows[idx].folder.id }) { idx ->
+                    val row = treeRows[idx]
+                    val folder = row.folder
+                    val hasChildren = row.directChildCount > 0
+                    val isExpanded = folder.id in expandedIds || (queryTrim.isNotBlank() && folder.id in autoExpandIds)
+                    val isHighlighted = highlightedFolderId.isNotBlank() && folder.id == highlightedFolderId
+                    val isVirtual = folder.addedVia == "auto_parent"
+                    val indentLevels = row.visualDepth.coerceAtMost(5)
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(
-                                start = if (isHighlighted) 10.dp else 14.dp,
-                                end = 6.dp,
-                                top = 9.dp,
-                                bottom = 9.dp
+                            .height(IntrinsicSize.Min)
+                            .background(
+                                when {
+                                    isHighlighted -> Color(0xFFECFDF5)
+                                    row.visualDepth > 0 -> Color(0xFFFCFDFE)
+                                    else -> Color.White
+                                }
                             )
+                            .border(
+                                width = if (isHighlighted) 1.dp else 0.5.dp,
+                                color = if (isHighlighted) Emerald600.copy(alpha = 0.6f) else BorderColor.copy(alpha = 0.7f)
+                            )
+                            .clickable {
+                                if (hasChildren) {
+                                    expandedIds = if (folder.id in expandedIds) expandedIds - folder.id else expandedIds + folder.id
+                                } else {
+                                    onOpenFolder(folder.id)
+                                }
+                            }
+                            .padding(end = 4.dp)
                     ) {
-                        Icon(
-                            AppIcons.Folder,
-                            contentDescription = null,
-                            tint = if (isHighlighted) Emerald600 else Color(0xFF0EA5E9),
-                            modifier = Modifier.size(19.dp)
+                        // Subtle vertical hairline guide bars for nested subfolders
+                        if (indentLevels > 0) {
+                            Spacer(Modifier.width(10.dp))
+                            repeat(indentLevels) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(16.dp)
+                                        .fillMaxHeight()
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .fillMaxHeight()
+                                            .background(BorderColor)
+                                            .align(Alignment.CenterStart)
+                                    )
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.width(10.dp))
+                        }
+
+                        // Expand / Collapse disclosure arrow
+                        if (hasChildren) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        expandedIds = if (folder.id in expandedIds) expandedIds - folder.id else expandedIds + folder.id
+                                    }
+                            ) {
+                                Icon(
+                                    AppIcons.ChevronRight,
+                                    contentDescription = if (isExpanded) "Tutup subfolder" else "Buka subfolder",
+                                    tint = if (isExpanded) Slate900 else Slate400,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .rotate(if (isExpanded) 90f else 0f)
+                                )
+                            }
+                        } else {
+                            Spacer(Modifier.width(20.dp))
+                        }
+
+                        FinderFolderGraphic(
+                            size = 22.dp,
+                            open = isExpanded,
+                            hasChildren = hasChildren,
+                            isVirtual = isVirtual
                         )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+
+                        Spacer(Modifier.width(9.dp))
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 9.dp)
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
                                     folder.name,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isHighlighted) Color(0xFF064E3B) else Slate900,
+                                    fontSize = if (row.visualDepth == 0) 13.sp else 12.5.sp,
+                                    fontWeight = when {
+                                        isHighlighted -> FontWeight.Bold
+                                        row.visualDepth == 0 -> FontWeight.SemiBold
+                                        else -> FontWeight.Medium
+                                    },
+                                    fontStyle = if (isVirtual) FontStyle.Italic else FontStyle.Normal,
+                                    color = when {
+                                        isHighlighted -> Color(0xFF064E3B)
+                                        isVirtual -> Slate500
+                                        else -> Slate900
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (isHighlighted) {
                                     Text(
-                                        "Ditemukan",
-                                        fontSize = 10.sp,
+                                        "· Ditemukan",
+                                        fontSize = 10.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = Emerald700,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(Color(0xFFD1FAE5))
-                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        maxLines = 1
                                     )
                                 }
                             }
-                            val subLabel = if (childCount > 0) "$childCount subfolder · ${folder.category.ifBlank { "Lainnya" }}" else folder.category.ifBlank { "Lainnya" }
-                            Text(subLabel, fontSize = 11.sp, color = if (childCount > 0 || isHighlighted) Emerald700 else Slate500, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val metaParts = buildList {
+                                if (hasChildren) {
+                                    if (row.totalDescendantCount > row.directChildCount) {
+                                        add("${row.directChildCount} sub (${row.totalDescendantCount} total)")
+                                    } else {
+                                        add("${row.directChildCount} sub")
+                                    }
+                                }
+                                if (isVirtual) {
+                                    add("Induk otomatis")
+                                } else {
+                                    add(folder.category.ifBlank { "Lainnya" })
+                                }
+                                if (folder.sizeText.isNotBlank()) {
+                                    add(folder.sizeText)
+                                }
+                            }.joinToString(" · ")
+                            Text(
+                                metaParts,
+                                fontSize = 11.sp,
+                                color = if (hasChildren || isHighlighted) Emerald700 else Slate500,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             if (folder.itemNote.isNotBlank()) {
-                                Text(folder.itemNote, fontSize = 11.sp, color = Slate400, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    folder.itemNote,
+                                    fontSize = 10.5.sp,
+                                    color = Slate400,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                        Text(folder.sizeText.ifBlank { "—" }, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = Slate700, modifier = Modifier.width(58.dp))
+
+                        // Compact "Buka" button to drill inside folder like Finder breadcrumb
+                        Text(
+                            "Buka",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Sky600,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onOpenFolder(folder.id) }
+                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                        )
                         IconButton(onClick = { onEditFolder(folder) }, modifier = Modifier.size(28.dp)) {
-                            Icon(AppIcons.Edit, contentDescription = "Edit atau pindah", tint = Slate400, modifier = Modifier.size(15.dp))
+                            Icon(AppIcons.Edit, contentDescription = "Edit atau pindah", tint = Slate400, modifier = Modifier.size(14.dp))
                         }
                         IconButton(onClick = { onDeleteFolder(folder) }, modifier = Modifier.size(28.dp)) {
-                            Icon(AppIcons.DeleteOutline, contentDescription = "Hapus", tint = Slate400, modifier = Modifier.size(16.dp))
+                            Icon(AppIcons.DeleteOutline, contentDescription = "Hapus", tint = Slate400, modifier = Modifier.size(15.dp))
                         }
-                        Icon(AppIcons.ChevronRight, contentDescription = "Buka subfolder", tint = if (isHighlighted) Emerald600 else Slate400, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        } else {
+            // GRID MODE (Finder Icons)
+            if (gridChunks.isEmpty()) {
+                item {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White)
+                            .border(0.5.dp, BorderColor)
+                            .padding(horizontal = 20.dp, vertical = 28.dp)
+                    ) {
+                        FinderFolderGraphic(size = 46.dp, isVirtual = true)
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            if (queryTrim.isNotBlank()) "Tidak ada folder yang cocok."
+                            else if (currentFolderId.isNotBlank()) "Folder '${currentFolderName ?: ""}' masih kosong."
+                            else "Belum ada folder tercatat.",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Slate700
+                        )
+                    }
+                }
+            } else {
+                items(gridChunks.size, key = { idx -> "grid-${gridChunks[idx].first().id}" }) { rowIdx ->
+                    val chunk = gridChunks[rowIdx]
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        chunk.forEach { folder ->
+                            val directKids = childrenByParent[folder.id].orEmpty().size
+                            val isSelected = selectedGridId == folder.id
+                            val isHighlighted = highlightedFolderId.isNotBlank() && folder.id == highlightedFolderId
+                            val isVirtual = folder.addedVia == "auto_parent"
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        when {
+                                            isHighlighted -> Color(0xFFECFDF5)
+                                            isSelected -> SkySoft.copy(alpha = 0.7f)
+                                            else -> Color.Transparent
+                                        }
+                                    )
+                                    .border(
+                                        width = if (isSelected || isHighlighted) 1.dp else 0.dp,
+                                        color = when {
+                                            isHighlighted -> Emerald600.copy(alpha = 0.6f)
+                                            isSelected -> Sky600.copy(alpha = 0.5f)
+                                            else -> Color.Transparent
+                                        },
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable {
+                                        if (isSelected) {
+                                            onOpenFolder(folder.id)
+                                        } else {
+                                            selectedGridId = folder.id
+                                        }
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 10.dp)
+                            ) {
+                                FinderFolderGraphic(
+                                    size = 46.dp,
+                                    hasChildren = directKids > 0,
+                                    isVirtual = isVirtual
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    folder.name,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isSelected || isHighlighted) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = Slate900,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    lineHeight = 14.sp
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    if (directKids > 0) "$directKids sub"
+                                    else folder.sizeText.ifBlank { folder.category.ifBlank { "Kosong" } },
+                                    fontSize = 10.sp,
+                                    color = if (directKids > 0) Emerald700 else Slate500,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        repeat(3 - chunk.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }
         }
 
+        // Selected item quick bar in GRID mode + quiet footer summary + Contextual Quick-Add
         item {
+            val selectedGridFolder = if (viewMode == FolderViewMode.GRID && selectedGridId.isNotBlank()) byId[selectedGridId] else null
+            if (selectedGridFolder != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFF0F9FF))
+                        .border(0.5.dp, Color(0xFFBAE6FD))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            selectedGridFolder.name,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Slate900,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "Ketuk lagi atau tekan Buka untuk masuk",
+                            fontSize = 10.5.sp,
+                            color = Slate500,
+                            maxLines = 1
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "Buka",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Sky600,
+                            modifier = Modifier
+                                .clickable { onOpenFolder(selectedGridFolder.id) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                        IconButton(onClick = { onEditFolder(selectedGridFolder) }, modifier = Modifier.size(28.dp)) {
+                            Icon(AppIcons.Edit, contentDescription = "Edit", tint = Slate700, modifier = Modifier.size(15.dp))
+                        }
+                        IconButton(onClick = { onDeleteFolder(selectedGridFolder) }, modifier = Modifier.size(28.dp)) {
+                            Icon(AppIcons.DeleteOutline, contentDescription = "Hapus", tint = Color(0xFFDC2626), modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
+            // Quiet status footer line (Finder style)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.White)
+                    .border(0.5.dp, BorderColor)
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    if (currentFolderName != null) {
+                        "Di dalam '$currentFolderName' · ${baseChildren.size} item"
+                    } else {
+                        "$rootFolderCount folder utama · $subfolderEntryCount subfolder · $realTotalCount total"
+                    },
+                    fontSize = 11.sp,
+                    color = Slate500,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Contextual Quick-Add Folder / Subfolder Bar
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2134,11 +2780,22 @@ private fun ActiveDiskSheetBody(
                     value = quickFolder,
                     onValueChange = onQuickFolderChange,
                     placeholder = {
-                        Text(if (currentFolderId.isNotBlank()) "Tambah subfolder..." else "Tambah folder...", fontSize = 12.sp)
+                        Text(
+                            if (currentFolderName != null) "Subfolder di $currentFolderName..."
+                            else "Tambah folder utama...",
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onAddFolder() }),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (currentFolderId.isNotBlank()) {
+                            expandedIds = expandedIds + currentFolderId
+                        }
+                        onAddFolder()
+                    }),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = Color.White,
                         unfocusedContainerColor = Color.White,
@@ -2162,7 +2819,12 @@ private fun ActiveDiskSheetBody(
                     placeholder = { Text("GB", fontSize = 12.sp) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onAddFolder() }),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (currentFolderId.isNotBlank()) {
+                            expandedIds = expandedIds + currentFolderId
+                        }
+                        onAddFolder()
+                    }),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = Color.White,
                         unfocusedContainerColor = Color.White,
@@ -2182,7 +2844,12 @@ private fun ActiveDiskSheetBody(
                 )
                 Button(
                     enabled = quickFolder.isNotBlank(),
-                    onClick = onAddFolder,
+                    onClick = {
+                        if (currentFolderId.isNotBlank()) {
+                            expandedIds = expandedIds + currentFolderId
+                        }
+                        onAddFolder()
+                    },
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),

@@ -132,30 +132,7 @@ object CloudAuthService {
             val fArr = d.optJSONArray("folders") ?: JSONArray()
 
             val rawItems = List(fArr.length()) { j -> fArr.getJSONObject(j) }
-            val pathToId = mutableMapOf<String, String>()
-            val generated = rawItems.map { obj ->
-                val fName = obj.optString("name").trim()
-                val pPath = obj.optString("parentPath").trim()
-                val fid = "f-${UUID.randomUUID()}"
-                val fullPathKey = if (pPath.isNotBlank()) "$pPath / $fName".lowercase() else fName.lowercase()
-                pathToId[fullPathKey] = fid
-                Triple(fid, pPath.lowercase(), obj)
-            }
-            val folders = generated.map { (fid, pPathKey, obj) ->
-                val fName = obj.optString("name").trim()
-                val parentId = if (pPathKey.isNotBlank()) pathToId[pPathKey] ?: "" else ""
-                FolderEntry(
-                    id = fid,
-                    name = fName,
-                    rawName = obj.optString("rawName", fName).ifBlank { fName },
-                    category = obj.optString("category", "Lainnya").ifBlank { "Lainnya" },
-                    sizeText = obj.optString("sizeText"),
-                    itemNote = obj.optString("itemNote"),
-                    addedVia = obj.optString("addedVia", "sheets_pull"),
-                    addedAt = obj.optString("addedAt"),
-                    parentId = parentId
-                )
-            }
+            val folders = reconstructNestedFoldersFromJson(rawItems, "sheets_pull")
 
             val rawName = d.optString("name", cleanSheet).ifBlank { cleanSheet }
             HardDisk(

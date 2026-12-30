@@ -78,6 +78,12 @@ class DiskRepository(private val context: Context) {
         prefs.edit().putString("lastSyncedAt", value).apply()
     }
 
+    fun loadFolderViewMode(): String = prefs.getString("folderViewMode", "tree") ?: "tree"
+
+    fun saveFolderViewMode(mode: String) {
+        prefs.edit().putString("folderViewMode", mode).apply()
+    }
+
     fun loadPendingDeletedSheets(): List<String> {
         val raw = prefs.getString("pendingDeletedSheets", "[]") ?: "[]"
         return runCatching {

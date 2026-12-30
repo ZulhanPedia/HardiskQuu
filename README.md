@@ -14,7 +14,7 @@ Repository: `https://github.com/ZulhanPedia/HardiskQuu`
 1. Letakkan `HardiskQuu-Android-Kotlin.zip` di folder `Downloads`.
 2. Jalankan perintah di Termux:
 ```bash
-cd ~/HardiskQuu && \git pull --rebase origin main && \unzip -o ~/storage/downloads/HardiskQuu-Android-Kotlin.zip -d ~/ && \git add . && \git commit -m "Update: proyek Android Kotlin HardiskQuu (UI modern, Gemini AI, Google Sheets & ikon adaptive)" && \git push origin main
+cd ~/HardiskQuu && git pull --rebase origin main && unzip -o ~/storage/downloads/HardiskQuu-Android-Kotlin.zip -d ~/ && git add . && git commit -m "Update: struktur subfolder rapi & tampilan Finder" && git push origin main
 ```
 3. Tambahkan secret `GEMINI_API_KEY` di **GitHub Repo > Settings > Secrets and variables > Actions**.
 4. Buka tab **Actions > Build HardiskQuu APK**, lalu unduh artifact `HardiskQuu-debug-apk`.
