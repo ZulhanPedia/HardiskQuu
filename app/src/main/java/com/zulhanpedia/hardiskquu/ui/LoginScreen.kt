@@ -85,8 +85,8 @@ fun LoginScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(58.dp)
+                        .clip(RoundedCornerShape(18.dp))
                         .background(Emerald600),
                     contentAlignment = Alignment.Center
                 ) {
@@ -118,10 +118,10 @@ fun LoginScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(20.dp))
                     .background(Color.White)
-                    .border(1.dp, BorderColor, RoundedCornerShape(14.dp))
-                    .padding(18.dp)
+                    .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
+                    .padding(20.dp)
             ) {
                 if (checkingStatus) {
                     Row(
@@ -143,6 +143,13 @@ fun LoginScreen(
                         label = { Text("URL Web App Apps Script") },
                         placeholder = { Text("https://script.google.com/macros/s/...") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = SurfaceSoft,
+                            focusedBorderColor = Emerald600,
+                            unfocusedBorderColor = BorderColor
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -156,6 +163,13 @@ fun LoginScreen(
                     label = { Text("Email / Username") },
                     leadingIcon = { Icon(AppIcons.Person, contentDescription = null, tint = Slate400, modifier = Modifier.size(18.dp)) },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = SurfaceSoft,
+                        focusedBorderColor = Emerald600,
+                        unfocusedBorderColor = BorderColor
+                    ),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -177,6 +191,13 @@ fun LoginScreen(
                         }
                     },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = SurfaceSoft,
+                        focusedBorderColor = Emerald600,
+                        unfocusedBorderColor = BorderColor
+                    ),
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth()
@@ -252,9 +273,9 @@ fun LoginScreen(
                             }
                         }
                     },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(26.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    modifier = Modifier.fillMaxWidth().height(50.dp)
                 ) {
                     if (isSubmitting) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)

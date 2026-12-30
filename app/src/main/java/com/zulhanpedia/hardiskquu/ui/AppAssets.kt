@@ -321,6 +321,74 @@ internal object AppIcons {
         }
     }
 
+    val Bell: ImageVector by lazy {
+        strokeIcon("Bell") {
+            moveTo(18f, 8f)
+            curveTo(18f, 4.69f, 15.31f, 2f, 12f, 2f)
+            curveTo(8.69f, 2f, 6f, 4.69f, 6f, 8f)
+            curveTo(6f, 15f, 3f, 17f, 3f, 17f); lineTo(21f, 17f)
+            curveTo(21f, 17f, 18f, 15f, 18f, 8f)
+            moveTo(13.73f, 21f)
+            curveTo(13.37f, 21.62f, 12.71f, 22f, 12f, 22f)
+            curveTo(11.29f, 22f, 10.63f, 21.62f, 10.27f, 21f)
+        }
+    }
+
+    val Code: ImageVector by lazy {
+        strokeIcon("Code") {
+            moveTo(16f, 18f); lineTo(22f, 12f); lineTo(16f, 6f)
+            moveTo(8f, 6f); lineTo(2f, 12f); lineTo(8f, 18f)
+            moveTo(14f, 4f); lineTo(10f, 20f)
+        }
+    }
+
+    val Link: ImageVector by lazy {
+        strokeIcon("Link") {
+            moveTo(10f, 13f)
+            curveTo(10.83f, 14.11f, 12.16f, 14.78f, 13.55f, 14.78f)
+            curveTo(14.94f, 14.78f, 16.27f, 14.11f, 17.1f, 13f)
+            lineTo(19.5f, 10.6f)
+            curveTo(21.16f, 8.94f, 21.16f, 6.26f, 19.5f, 4.6f)
+            curveTo(17.84f, 2.94f, 15.16f, 2.94f, 13.5f, 4.6f)
+            lineTo(12.2f, 5.9f)
+            moveTo(14f, 11f)
+            curveTo(13.17f, 9.89f, 11.84f, 9.22f, 10.45f, 9.22f)
+            curveTo(9.06f, 9.22f, 7.73f, 9.89f, 6.9f, 11f)
+            lineTo(4.5f, 13.4f)
+            curveTo(2.84f, 15.06f, 2.84f, 17.74f, 4.5f, 19.4f)
+            curveTo(6.16f, 21.06f, 8.84f, 21.06f, 10.5f, 19.4f)
+            lineTo(11.8f, 18.1f)
+        }
+    }
+
+    val Sliders: ImageVector by lazy {
+        strokeIcon("Sliders") {
+            moveTo(4f, 7f); lineTo(20f, 7f)
+            moveTo(7f, 12f); lineTo(17f, 12f)
+            moveTo(10f, 17f); lineTo(14f, 17f)
+        }
+    }
+
+    val Sparkles: ImageVector by lazy {
+        strokeIcon("Sparkles") {
+            moveTo(12f, 3f)
+            lineTo(13.9f, 8.1f); lineTo(19f, 10f); lineTo(13.9f, 11.9f)
+            lineTo(12f, 17f); lineTo(10.1f, 11.9f); lineTo(5f, 10f)
+            lineTo(10.1f, 8.1f); close()
+            moveTo(19f, 16f); lineTo(19.7f, 17.8f); lineTo(21.5f, 18.5f)
+            lineTo(19.7f, 19.2f); lineTo(19f, 21f); lineTo(18.3f, 19.2f)
+            lineTo(16.5f, 18.5f); lineTo(18.3f, 17.8f); close()
+        }
+    }
+
+    val Upload: ImageVector by lazy {
+        strokeIcon("Upload") {
+            moveTo(12f, 15f); lineTo(12f, 4f)
+            moveTo(7.5f, 8.5f); lineTo(12f, 4f); lineTo(16.5f, 8.5f)
+            moveTo(4f, 16f); lineTo(4f, 19f); lineTo(20f, 19f); lineTo(20f, 16f)
+        }
+    }
+
     val Visibility: ImageVector by lazy {
         strokeIcon("Visibility") {
             moveTo(2f, 12f)
@@ -348,6 +416,75 @@ internal object AppIcons {
             curveTo(4.5f, 16.5f, 8f, 18.5f, 12f, 18.5f)
             curveTo(13.6f, 18.5f, 15.1f, 18.1f, 16.4f, 17.3f)
         }
+    }
+}
+
+private val DiskPalette = listOf(
+    Color(0xFF94A3B8), // slate silver
+    Color(0xFFDC2626), // coral red
+    Color(0xFFCBD5E1), // light steel
+    Color(0xFF3B82F6), // cobalt blue
+    Color(0xFFF472B6), // soft pink
+    Color(0xFF64748B), // cool slate
+    Color(0xFFE2E8F0), // brushed metal
+    Color(0xFF0D9488)  // teal
+)
+
+@Composable
+internal fun HardDriveBadge(index: Int, modifier: Modifier = Modifier) {
+    val bodyColor = DiskPalette[index.coerceAtLeast(0) % DiskPalette.size]
+    val borderColor = Color(0xFF1E293B)
+    androidx.compose.foundation.Canvas(modifier = modifier.size(34.dp, 40.dp)) {
+        val w = size.width
+        val h = size.height
+        val r = androidx.compose.ui.geometry.CornerRadius(w * 0.14f, w * 0.14f)
+        drawRoundRect(color = bodyColor, cornerRadius = r)
+        drawRoundRect(
+            color = borderColor,
+            cornerRadius = r,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+        )
+        // Platter circle
+        val cx = w * 0.5f
+        val cy = h * 0.44f
+        val pr = w * 0.30f
+        drawCircle(
+            color = Color.White.copy(alpha = 0.85f),
+            radius = pr,
+            center = androidx.compose.ui.geometry.Offset(cx, cy)
+        )
+        drawCircle(
+            color = borderColor,
+            radius = pr,
+            center = androidx.compose.ui.geometry.Offset(cx, cy),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.3.dp.toPx())
+        )
+        drawCircle(
+            color = borderColor,
+            radius = pr * 0.30f,
+            center = androidx.compose.ui.geometry.Offset(cx, cy)
+        )
+        // Actuator arm
+        val armPath = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.28f, h * 0.82f)
+            lineTo(cx - pr * 0.12f, cy + pr * 0.25f)
+            lineTo(w * 0.40f, h * 0.85f)
+            close()
+        }
+        drawPath(path = armPath, color = borderColor)
+        drawCircle(
+            color = borderColor,
+            radius = w * 0.06f,
+            center = androidx.compose.ui.geometry.Offset(w * 0.30f, h * 0.83f)
+        )
+        // Corner screws
+        val sx = w * 0.16f
+        val sy = h * 0.14f
+        val screwR = w * 0.04f
+        drawCircle(color = borderColor, radius = screwR, center = androidx.compose.ui.geometry.Offset(sx, sy))
+        drawCircle(color = borderColor, radius = screwR, center = androidx.compose.ui.geometry.Offset(w - sx, sy))
+        drawCircle(color = borderColor, radius = screwR, center = androidx.compose.ui.geometry.Offset(sx, h - sy))
+        drawCircle(color = borderColor, radius = screwR, center = androidx.compose.ui.geometry.Offset(w - sx, h - sy))
     }
 }
 

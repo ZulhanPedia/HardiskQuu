@@ -110,11 +110,12 @@ internal fun AddEditDiskDialog(
 
     AlertDialog(
         containerColor = Color.White,
+        shape = RoundedCornerShape(20.dp),
         onDismissRequest = onDismiss,
         title = {
             Text(
                 if (editing == null) "Tambah Sheet Hardisk" else "Edit Info Hardisk",
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 color = Slate900
             )
         },
@@ -180,15 +181,16 @@ internal fun AddEditDiskDialog(
         confirmButton = {
             Button(
                 enabled = name.isNotBlank(),
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                 onClick = {
                     if (name.isNotBlank()) {
                         onSave(name.trim(), sheetName.trim(), brand.trim(), capacity.trim(), location.trim(), notes.trim())
                     }
                 }
-            ) { Text("Simpan") }
+            ) { Text("Simpan", fontWeight = FontWeight.SemiBold) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal", color = Slate500) } }
     )
 }
 
@@ -213,8 +215,9 @@ internal fun EditFolderDialog(
 
     AlertDialog(
         containerColor = Color.White,
+        shape = RoundedCornerShape(20.dp),
         onDismissRequest = onDismiss,
-        title = { Text("Edit / Pindah Folder", fontWeight = FontWeight.SemiBold, color = Slate900) },
+        title = { Text("Edit / Pindah Folder", fontWeight = FontWeight.Bold, color = Slate900) },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -293,15 +296,16 @@ internal fun EditFolderDialog(
         confirmButton = {
             Button(
                 enabled = name.isNotBlank(),
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                 onClick = {
                     if (name.isNotBlank()) {
                         onSave(name.trim(), category.trim().ifBlank { "Lainnya" }, sizeText.trim(), itemNote.trim(), selectedParentId)
                     }
                 }
-            ) { Text("Simpan") }
+            ) { Text("Simpan", fontWeight = FontWeight.SemiBold) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal", color = Slate500) } }
     )
 }
 
@@ -315,20 +319,22 @@ internal fun ConfirmDeleteDialog(
 ) {
     AlertDialog(
         containerColor = Color.White,
+        shape = RoundedCornerShape(20.dp),
         onDismissRequest = onDismiss,
         icon = {
             Icon(AppIcons.DeleteOutline, contentDescription = null, tint = Color(0xFFDC2626))
         },
-        title = { Text(title, fontWeight = FontWeight.SemiBold, color = Slate900) },
+        title = { Text(title, fontWeight = FontWeight.Bold, color = Slate900) },
         text = { Text(message, fontSize = 13.sp, color = Slate700) },
         confirmButton = {
             Button(
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
                 onClick = onConfirm
-            ) { Text(confirmLabel, color = Color.White) }
+            ) { Text(confirmLabel, color = Color.White, fontWeight = FontWeight.SemiBold) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal", color = Slate700) }
+            TextButton(onClick = onDismiss) { Text("Batal", color = Slate500) }
         }
     )
 }
@@ -349,10 +355,10 @@ internal fun ImagePreviewDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(Color.White)
-                .border(1.dp, BorderColor, RoundedCornerShape(14.dp))
-                .padding(14.dp),
+                .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(

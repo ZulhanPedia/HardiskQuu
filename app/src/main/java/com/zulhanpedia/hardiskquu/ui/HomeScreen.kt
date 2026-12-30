@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,7 +24,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -44,15 +47,24 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-internal val CanvasBg = Color(0xFFF6F8F9)
+internal val CanvasBg = Color(0xFFF4F7F9)
+internal val SurfaceSoft = Color(0xFFF8FAFC)
 internal val Slate900 = Color(0xFF0F172A)
 internal val Slate700 = Color(0xFF334155)
 internal val Slate500 = Color(0xFF64748B)
 internal val Slate400 = Color(0xFF94A3B8)
-internal val BorderColor = Color(0xFFE2E8F0)
+internal val BorderColor = Color(0xFFE3EAF0)
 internal val RowAlt = Color(0xFFF8FAFC)
-internal val Emerald600 = Color(0xFF059669)
-internal val Emerald700 = Color(0xFF047857)
+internal val Emerald600 = Color(0xFF0D9488)
+internal val Emerald700 = Color(0xFF0F766E)
+internal val MintSoft = Color(0xFFE6F7F4)
+internal val MintPill = Color(0xFFCCFBF1)
+internal val MintBorder = Color(0xFFA7F3D0)
+internal val SkySoft = Color(0xFFE0F2FE)
+internal val Sky600 = Color(0xFF0284C7)
+internal val LavenderSoft = Color(0xFFEDE9FE)
+internal val LavenderBorder = Color(0xFFC4B5FD)
+internal val Lavender700 = Color(0xFF6D28D9)
 
 private enum class AppTab(val label: String) {
     CATALOG("Katalog"),
@@ -250,22 +262,55 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (authSession.isLoggedIn && settings.webhookUrl.trim().startsWith("https://script.google.com/")) {
-            if (disks.isEmpty()) {
-                CloudAuthService.pullWithSession(settings.webhookUrl, authSession.token, settings)
-                    .onSuccess { bundle ->
-                        settings = bundle.settings
-                        repository.saveSettings(bundle.settings)
-                        if (bundle.disks.isNotEmpty()) {
-                            persist(bundle.disks, autoSync = false)
-                        }
-                    }
-            } else if (settings.autoSyncSheets) {
-                runSync(disks, settings, isAuto = true)
+    fun mergePulledKeepingLocalMedia(current: List<HardDisk>, pulled: List<HardDisk>): List<HardDisk> {
+        val byKey = mutableMapOf<String, HardDisk>()
+        current.forEach { d ->
+            byKey[d.sheetName.lowercase()] = d
+            byKey[d.name.lowercase()] = d
+        }
+        return pulled.map { p ->
+            val old = byKey[p.sheetName.lowercase()] ?: byKey[p.name.lowercase()]
+            if (old != null) {
+                p.copy(
+                    id = old.id,
+                    drivePhotoUri = old.drivePhotoUri,
+                    screenshotUri = old.screenshotUri,
+                    notes = p.notes.ifBlank { old.notes }
+                )
+            } else {
+                p
             }
-        } else if (settings.autoSyncSheets && settings.webhookUrl.trim().startsWith("https://script.google.com/") && disks.isNotEmpty()) {
-            runSync(disks, settings, isAuto = true)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val hasWebhook = settings.webhookUrl.trim().startsWith("https://script.google.com/")
+        if (!hasWebhook) return@LaunchedEffect
+
+        if (authSession.isLoggedIn) {
+            CloudAuthService.pullWithSession(settings.webhookUrl, authSession.token, settings)
+                .onSuccess { bundle ->
+                    settings = bundle.settings
+                    repository.saveSettings(bundle.settings)
+                    if (bundle.disks.isNotEmpty()) {
+                        val merged = mergePulledKeepingLocalMedia(disks, bundle.disks)
+                        persist(merged, autoSync = false)
+                        val stamp = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(Date())
+                        lastSyncedAt = stamp
+                        repository.saveLastSyncedAt(stamp)
+                    }
+                }
+        } else if (settings.autoSyncSheets) {
+            SheetsSyncService.pullAllDisks(settings, authSession.token)
+                .onSuccess { pulled ->
+                    if (pulled.isNotEmpty()) {
+                        val merged = mergePulledKeepingLocalMedia(disks, pulled)
+                        persist(merged, autoSync = false)
+                        val stamp = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(Date())
+                        lastSyncedAt = stamp
+                        repository.saveLastSyncedAt(stamp)
+                    }
+                }
         }
     }
 
@@ -345,43 +390,176 @@ fun HomeScreen(
                 Column(modifier = Modifier.statusBarsPadding()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 16.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(58.dp)
+                            .padding(horizontal = 18.dp)
                     ) {
-                        Text("HardiskQuu", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Slate900)
+                        Text(
+                            "HardiskQuu",
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Slate900,
+                            letterSpacing = (-0.3).sp
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    currentTab = AppTab.SPREADSHEET
+                                },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        AppIcons.Bell,
+                                        contentDescription = "Status sinkron",
+                                        tint = if (syncError.isNotBlank()) Color(0xFFDC2626) else Slate500,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                    if (syncError.isNotBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .offset(x = 2.dp, y = (-2).dp)
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFDC2626))
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    if (authSession.isLoggedIn) currentTab = AppTab.SPREADSHEET
+                                    else showLoginScreen = true
+                                },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(if (authSession.isLoggedIn) MintSoft else SurfaceSoft)
+                                        .border(1.5.dp, if (authSession.isLoggedIn) Emerald600 else Slate400, CircleShape)
+                                ) {
+                                    Icon(
+                                        AppIcons.Person,
+                                        contentDescription = "Akun Cloud",
+                                        tint = if (authSession.isLoggedIn) Emerald700 else Slate500,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
-                    HorizontalDivider(color = BorderColor, thickness = 1.dp)
+                    HorizontalDivider(color = BorderColor.copy(alpha = 0.7f), thickness = 1.dp)
                 }
             }
         },
         bottomBar = {
-            Surface(color = Color.White) {
-                Column(modifier = Modifier.navigationBarsPadding()) {
-                    HorizontalDivider(color = BorderColor, thickness = 1.dp)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(58.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AppTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
-                            val icon = when (tab) {
-                                AppTab.CATALOG -> AppIcons.Storage
-                                AppTab.SCAN -> AppIcons.DocumentScanner
-                                AppTab.SPREADSHEET -> AppIcons.TableChart
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.weight(1f).fillMaxHeight().clickable {
-                                    focusManager.clearFocus()
-                                    currentTab = tab
+            Box(
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Surface(
+                    color = Color.White,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth().padding(top = if (currentTab == AppTab.CATALOG) 14.dp else 0.dp)
+                ) {
+                    Column(modifier = Modifier.navigationBarsPadding()) {
+                        HorizontalDivider(color = BorderColor.copy(alpha = 0.8f), thickness = 1.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(64.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AppTab.entries.forEach { tab ->
+                                val selected = currentTab == tab
+                                val icon = when (tab) {
+                                    AppTab.CATALOG -> AppIcons.Storage
+                                    AppTab.SCAN -> AppIcons.DocumentScanner
+                                    AppTab.SPREADSHEET -> AppIcons.TableChart
                                 }
-                            ) {
-                                Icon(icon, contentDescription = tab.label, tint = if (selected) Emerald600 else Slate500, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.height(2.dp))
-                                Text(tab.label, fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = if (selected) Emerald700 else Slate500)
+                                val isRaisedCenter = currentTab == AppTab.CATALOG && tab == AppTab.SCAN
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clickable {
+                                            focusManager.clearFocus()
+                                            currentTab = tab
+                                        }
+                                ) {
+                                    if (isRaisedCenter) {
+                                        Spacer(Modifier.height(26.dp))
+                                        Text(
+                                            tab.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Slate700
+                                        )
+                                    } else {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .width(56.dp)
+                                                .height(30.dp)
+                                                .clip(RoundedCornerShape(15.dp))
+                                                .background(if (selected) MintSoft else Color.Transparent)
+                                        ) {
+                                            Icon(
+                                                icon,
+                                                contentDescription = tab.label,
+                                                tint = if (selected) Emerald600 else Slate500,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            tab.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) Emerald700 else Slate500
+                                        )
+                                    }
+                                }
                             }
                         }
+                    }
+                }
+                if (currentTab == AppTab.CATALOG) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFF14B8A6), Emerald600)
+                                )
+                            )
+                            .border(2.5.dp, Color.White, CircleShape)
+                            .clickable {
+                                focusManager.clearFocus()
+                                currentTab = AppTab.SCAN
+                            }
+                    ) {
+                        Icon(
+                            AppIcons.DocumentScanner,
+                            contentDescription = "Scan AI",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
             }
@@ -793,25 +971,57 @@ fun HomeScreen(
 @Composable
 internal fun MediaCard(title: String, uri: String, isPhoto: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
-        Text(title, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Slate700)
-        Spacer(Modifier.height(6.dp))
+        Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+        Spacer(Modifier.height(7.dp))
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(104.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(RowAlt)
-                .border(1.dp, BorderColor, RoundedCornerShape(8.dp))
+                .height(106.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (uri.isNotBlank()) RowAlt else Color(0xFFFAFCFE))
                 .clickable { onClick() }
         ) {
             if (uri.isNotBlank()) {
                 LocalUriImage(uri = uri, contentDescription = title, contentScale = ContentScale.Crop, maxDim = 480, modifier = Modifier.fillMaxSize())
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .border(1.dp, BorderColor, RoundedCornerShape(14.dp))
+                )
             } else {
+                androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
+                    drawRoundRect(
+                        color = Color(0xFFCBD5E1),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx(), 14.dp.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 1.4.dp.toPx(),
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                        )
+                    )
+                }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(if (isPhoto) AppIcons.CameraAlt else AppIcons.Image, contentDescription = null, tint = Slate400, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.height(4.dp))
-                    Text("Ketuk unggah", fontSize = 11.sp, color = Slate500)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isPhoto) MintSoft else SkySoft)
+                    ) {
+                        Icon(
+                            if (isPhoto) AppIcons.CameraAlt else AppIcons.Image,
+                            contentDescription = null,
+                            tint = if (isPhoto) Emerald600 else Sky600,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (!isPhoto) {
+                            Icon(AppIcons.Upload, contentDescription = null, tint = Slate500, modifier = Modifier.size(13.dp))
+                        }
+                        Text("Ketuk unggah", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = Slate500)
+                    }
                 }
             }
         }
@@ -823,13 +1033,24 @@ private fun SheetTabButton(label: String, selected: Boolean, onClick: () -> Unit
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .background(if (selected) Color.White else Color.Transparent, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 9.dp)
+            .padding(horizontal = 4.dp, vertical = 8.dp)
     ) {
-        Text(label, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = if (selected) Slate900 else Slate500, maxLines = 1)
-        Spacer(Modifier.height(4.dp))
-        Box(modifier = Modifier.width(if (selected) 36.dp else 0.dp).height(2.dp).background(if (selected) Emerald600 else Color.Transparent))
+        Text(
+            label,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) Emerald700 else Slate500,
+            maxLines = 1
+        )
+        Spacer(Modifier.height(7.dp))
+        Box(
+            modifier = Modifier
+                .width(if (selected) 74.dp else 0.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (selected) Emerald600 else Color.Transparent)
+        )
     }
 }
 
@@ -860,44 +1081,78 @@ private fun CatalogTab(
     var quickFolder by remember { mutableStateOf("") }
     var quickSize by remember { mutableStateOf("") }
     var searchScope by remember { mutableStateOf(SearchScope.ALL) }
+    var showScopeFilters by remember { mutableStateOf(false) }
     val totalFolders = disks.sumOf { it.folders.size }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text("Cari folder, subfolder, atau hardisk...", fontSize = 14.sp, color = Slate400) },
-                leadingIcon = { Icon(AppIcons.Search, contentDescription = null, tint = Slate400, modifier = Modifier.size(18.dp)) },
-                trailingIcon = {
-                    if (searchQuery.isNotBlank()) {
-                        IconButton(onClick = {
-                            onSearchChange("")
-                            focusManager.clearFocus()
-                        }) {
-                            Icon(AppIcons.Close, contentDescription = "Hapus", modifier = Modifier.size(16.dp))
-                        }
-                    }
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                shape = RoundedCornerShape(10.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color.White,
-                    unfocusedContainerColor = Color.White,
-                    focusedBorderColor = Emerald600,
-                    unfocusedBorderColor = BorderColor
-                ),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(6.dp))
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchChange,
+                    placeholder = { Text("Cari folder, subfolder, atau hardisk...", fontSize = 13.5.sp, color = Slate400, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(AppIcons.Search, contentDescription = null, tint = Slate400, modifier = Modifier.size(19.dp)) },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(onClick = {
+                                onSearchChange("")
+                                focusManager.clearFocus()
+                            }) {
+                                Icon(AppIcons.Close, contentDescription = "Hapus", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color(0xFFFBFCFE),
+                        focusedBorderColor = Emerald600,
+                        unfocusedBorderColor = BorderColor
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (showScopeFilters) MintSoft else Color.White)
+                        .border(1.dp, if (showScopeFilters) Emerald600 else BorderColor, RoundedCornerShape(14.dp))
+                        .clickable { showScopeFilters = !showScopeFilters }
+                ) {
+                    Icon(
+                        AppIcons.Sliders,
+                        contentDescription = "Filter pencarian",
+                        tint = if (showScopeFilters) Emerald700 else Slate500,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("${disks.size} hardisk · $totalFolders folder tercatat", fontSize = 12.sp, color = Slate500)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Emerald600)
+                    )
+                    Text("${disks.size} hardisk · $totalFolders folder tercatat", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = Slate500)
+                }
                 if (searchQuery.isNotBlank()) {
                     Text(
                         "Tekan kembali untuk batal",
@@ -906,22 +1161,29 @@ private fun CatalogTab(
                     )
                 }
             }
-            if (searchQuery.isNotBlank()) {
+            if (showScopeFilters || searchQuery.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState())
                 ) {
                     SearchScope.entries.forEach { scope ->
-                        FilterChip(
-                            selected = searchScope == scope,
-                            onClick = { searchScope = scope },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFFECFDF5),
-                                selectedLabelColor = Emerald700
-                            ),
-                            label = { Text(scope.label, fontSize = 12.sp) }
-                        )
+                        val active = searchScope == scope
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (active) MintSoft else Color.White)
+                                .border(1.dp, if (active) Emerald600 else BorderColor, RoundedCornerShape(20.dp))
+                                .clickable { searchScope = scope }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                scope.label,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) Emerald700 else Slate700
+                            )
+                        }
                     }
                 }
             }
@@ -961,9 +1223,9 @@ private fun CatalogTab(
                     .fillMaxWidth()
                     .weight(1f)
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(Color.White)
-                    .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
+                    .border(1.dp, BorderColor, RoundedCornerShape(18.dp))
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1122,6 +1384,27 @@ private fun CatalogTab(
     }
 }
 
+private fun formatStorageSize(mb: Double): String {
+    if (mb <= 0.0) return "0 GB"
+    return if (mb >= 1024.0 * 1024.0) {
+        val tb = mb / (1024.0 * 1024.0)
+        if (kotlin.math.abs(tb - kotlin.math.round(tb)) < 0.05) {
+            "${kotlin.math.round(tb).toInt()} TB"
+        } else {
+            String.format(Locale.US, "%.1f TB", tb)
+        }
+    } else if (mb >= 1024.0) {
+        val gb = mb / 1024.0
+        if (kotlin.math.abs(gb - kotlin.math.round(gb)) < 0.05) {
+            "${kotlin.math.round(gb).toInt()} GB"
+        } else {
+            String.format(Locale.US, "%.1f GB", gb)
+        }
+    } else {
+        "${kotlin.math.round(mb).toInt()} MB"
+    }
+}
+
 @Composable
 private fun SummarySheetList(
     disks: List<HardDisk>,
@@ -1130,91 +1413,278 @@ private fun SummarySheetList(
     onAddDisk: () -> Unit,
     onShareAll: () -> Unit
 ) {
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val totalCapacityMb = remember(disks) {
+        disks.sumOf { d -> parseSizeToMb(d.capacity).takeIf { it > 0.0 } ?: 0.0 }
+    }
+    val usedFolderMb = remember(disks) {
+        disks.sumOf { d ->
+            d.folders.sumOf { f -> parseSizeToMb(f.sizeText).takeIf { it > 0.0 } ?: 0.0 }
+        }
+    }
+    val hasFolderSizes = usedFolderMb > 0.0
+    val progress = remember(disks, totalCapacityMb, usedFolderMb) {
+        when {
+            disks.isEmpty() -> 0f
+            hasFolderSizes && totalCapacityMb > 0.0 -> (usedFolderMb / totalCapacityMb).toFloat().coerceIn(0.05f, 1f)
+            else -> (disks.count { it.folders.isNotEmpty() }.toFloat() / disks.size.toFloat()).coerceIn(0.08f, 1f)
+        }
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White)
-                    .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
+                    .shadow(elevation = 4.dp, shape = RoundedCornerShape(20.dp), ambientColor = Color(0x140D9488), spotColor = Color(0x140D9488))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFFFFFFFF), Color(0xFFEDF7F6))
+                        )
+                    )
+                    .border(1.dp, Color(0xFFD5E9E6), RoundedCornerShape(20.dp))
+                    .padding(18.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Ringkasan Semua Hardisk", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Slate900)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${disks.size} hardisk", fontSize = 12.sp, color = Slate500)
-                        if (disks.isNotEmpty()) {
-                            Spacer(Modifier.width(4.dp))
-                            IconButton(onClick = onShareAll, modifier = Modifier.size(30.dp)) {
-                                Icon(AppIcons.Share, contentDescription = "Bagikan ringkasan", tint = Slate500, modifier = Modifier.size(17.dp))
-                            }
+                    Text(
+                        "Ringkasan Semua Hardisk",
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Slate900
+                    )
+                    if (disks.isNotEmpty()) {
+                        IconButton(onClick = onShareAll, modifier = Modifier.size(30.dp)) {
+                            Icon(AppIcons.Share, contentDescription = "Bagikan ringkasan", tint = Slate500, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
-                HorizontalDivider(color = BorderColor)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        if (hasFolderSizes && totalCapacityMb > 0.0) {
+                            Text(
+                                formatStorageSize(usedFolderMb),
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Slate900
+                            )
+                            Text(
+                                "/ ${formatStorageSize(totalCapacityMb)}",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Slate500,
+                                modifier = Modifier.padding(bottom = 2.dp)
+                            )
+                        } else if (totalCapacityMb > 0.0) {
+                            Text(
+                                formatStorageSize(totalCapacityMb),
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Slate900
+                            )
+                            Text(
+                                "kapasitas total",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Slate500,
+                                modifier = Modifier.padding(bottom = 3.dp)
+                            )
+                        } else {
+                            Text(
+                                "${disks.sumOf { it.folders.size }} folder",
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Slate900
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0xFFDFEDF2))
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            "${disks.size} Hardisk",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Slate900
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(9.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(0xFFDCE9EA))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF14B8A6), Emerald600)
+                                )
+                            )
+                    )
+                }
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(elevation = 2.dp, shape = RoundedCornerShape(18.dp), ambientColor = Color(0x0D0F172A), spotColor = Color(0x0D0F172A))
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White)
+                    .border(1.dp, BorderColor, RoundedCornerShape(18.dp))
+            ) {
                 if (disks.isEmpty()) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp)) {
-                        Icon(AppIcons.Storage, contentDescription = null, tint = Color(0xFFCBD5E1), modifier = Modifier.size(44.dp))
-                        Spacer(Modifier.height(10.dp))
-                        Text("Belum ada hardisk tercatat", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Slate900)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 34.dp)
+                    ) {
+                        HardDriveBadge(index = 0, modifier = Modifier.size(44.dp, 52.dp))
+                        Spacer(Modifier.height(12.dp))
+                        Text("Belum ada hardisk tercatat", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Slate900)
                         Spacer(Modifier.height(4.dp))
-                        Text("Tambahkan hardisk baru atau gunakan menu Scan AI di bawah.", fontSize = 12.sp, color = Slate500)
+                        Text("Tambahkan hardisk baru atau gunakan tombol Scan AI di bawah.", fontSize = 12.sp, color = Slate500)
                         Spacer(Modifier.height(16.dp))
-                        Button(onClick = onAddDisk, colors = ButtonDefaults.buttonColors(containerColor = Slate900), shape = RoundedCornerShape(8.dp)) { Text("+ Hardisk", fontSize = 13.sp) }
+                        Button(
+                            onClick = onAddDisk,
+                            colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("+ Tambah Hardisk", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 } else {
-                    Row(modifier = Modifier.fillMaxWidth().background(RowAlt).padding(horizontal = 14.dp, vertical = 8.dp)) {
-                        Text("Hardisk", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Slate500, modifier = Modifier.weight(1f))
-                        Text("Kapasitas", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Slate500, modifier = Modifier.width(68.dp))
-                        Text("Folder", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Slate500, modifier = Modifier.width(46.dp))
-                        Spacer(Modifier.width(18.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFF6F9FB))
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text("Hardisk", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Slate500, modifier = Modifier.weight(1f))
+                        Text("Kapasitas", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Slate500, modifier = Modifier.width(74.dp))
+                        Text("Folder", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Slate500, modifier = Modifier.width(80.dp))
+                        Spacer(Modifier.width(16.dp))
                     }
-                    HorizontalDivider(color = BorderColor)
+                    HorizontalDivider(color = BorderColor.copy(alpha = 0.7f))
                     disks.forEachIndexed { idx, d ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(if (idx % 2 == 1) RowAlt else Color.White)
+                                .background(Color.White)
                                 .clickable { onSelectSheet(d.id) }
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .padding(horizontal = 16.dp, vertical = 13.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 if (d.drivePhotoUri.isNotBlank()) {
-                                    LocalUriImage(uri = d.drivePhotoUri, contentDescription = d.name, contentScale = ContentScale.Crop, maxDim = 160, modifier = Modifier.size(38.dp, 30.dp).clip(RoundedCornerShape(5.dp)).border(1.dp, BorderColor, RoundedCornerShape(5.dp)))
+                                    LocalUriImage(
+                                        uri = d.drivePhotoUri,
+                                        contentDescription = d.name,
+                                        contentScale = ContentScale.Crop,
+                                        maxDim = 160,
+                                        modifier = Modifier
+                                            .size(36.dp, 40.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .border(1.dp, BorderColor, RoundedCornerShape(7.dp))
+                                    )
                                 } else {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(38.dp, 30.dp).clip(RoundedCornerShape(5.dp)).background(RowAlt).border(1.dp, BorderColor, RoundedCornerShape(5.dp))) {
-                                        Icon(AppIcons.Storage, contentDescription = null, tint = Slate400, modifier = Modifier.size(16.dp))
-                                    }
+                                    HardDriveBadge(index = idx)
                                 }
-                                Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text(d.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Slate900, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.padding(end = 6.dp)) {
+                                    Text(
+                                        d.name,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Slate900,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(2.dp))
                                     Text(
                                         listOf(d.brand, d.physicalLocation).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { d.sheetName },
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         color = Slate500,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            Text(d.capacity.ifBlank { "—" }, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = Slate700, modifier = Modifier.width(68.dp))
-                            Text("${d.folders.size}", fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = Emerald700, modifier = Modifier.width(46.dp))
-                            Icon(AppIcons.ChevronRight, contentDescription = "Buka", tint = Slate400, modifier = Modifier.size(18.dp))
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.width(74.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFFF1F5F9))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        d.capacity.ifBlank { "—" },
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Slate700,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.width(80.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MintPill)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        "${d.folders.size} folder",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Emerald700,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Icon(
+                                AppIcons.ChevronRight,
+                                contentDescription = "Buka",
+                                tint = Slate400,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
-                        HorizontalDivider(color = BorderColor)
+                        if (idx < disks.lastIndex) {
+                            HorizontalDivider(color = BorderColor.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 16.dp))
+                        }
                     }
                     if (lastSyncedAt.isNotBlank()) {
+                        HorizontalDivider(color = BorderColor.copy(alpha = 0.6f))
                         Text(
                             "Terakhir sync Google Sheets: $lastSyncedAt",
                             fontSize = 11.sp,
                             color = Slate500,
-                            modifier = Modifier.fillMaxWidth().background(RowAlt).padding(horizontal = 14.dp, vertical = 8.dp)
+                            modifier = Modifier.fillMaxWidth().background(Color(0xFFF6F9FB)).padding(horizontal = 16.dp, vertical = 9.dp)
                         )
                     }
                 }
@@ -1323,7 +1793,7 @@ private fun ActiveDiskSheetBody(
             Spacer(Modifier.height(6.dp))
 
             if (currentFolderId.isBlank()) {
-                Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, BorderColor, RoundedCornerShape(12.dp)).padding(14.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).border(1.dp, BorderColor, RoundedCornerShape(18.dp)).padding(16.dp)) {
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(activeDisk.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Slate900)
@@ -1367,9 +1837,9 @@ private fun ActiveDiskSheetBody(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                     .background(Color.White)
-                    .border(1.dp, BorderColor, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                    .border(1.dp, BorderColor, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
@@ -1552,9 +2022,9 @@ private fun ActiveDiskSheetBody(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+                    .clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
                     .background(RowAlt)
-                    .border(1.dp, BorderColor, RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+                    .border(1.dp, BorderColor, RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
                     .padding(10.dp)
             ) {
                 OutlinedTextField(
@@ -1610,9 +2080,9 @@ private fun ActiveDiskSheetBody(
                 Button(
                     enabled = quickFolder.isNotBlank(),
                     onClick = onAddFolder,
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Slate900),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                     modifier = Modifier.height(48.dp)
                 ) { Text("+", fontSize = 16.sp) }
             }

@@ -370,6 +370,8 @@ function ensureDiskSheetHeader(sheet, meta) {
     ['Lokasi Fisik', meta.physicalLocation || '-', 'Koneksi', meta.connectionType || '-', 'Diperbarui', meta.updatedAt || today],
     ['Foto Hardisk', meta.hasDrivePhoto ? 'Ada' : '-', 'Screenshot', meta.hasScreenshot ? 'Ada' : '-', 'Total Folder', meta.folderCount || 0]
   ];
+  sheet.getRange(1, 2, 1, 1).setNumberFormat('@');
+  sheet.getRange(2, 6, 1, 1).setNumberFormat('@');
   sheet.getRange(1, 1, 3, 6).setValues(metaRows).setBackground('#F1F5F9');
   sheet.getRange(5, 1, 1, FOLDER_HEADER.length)
     .setValues([FOLDER_HEADER])
@@ -812,6 +814,9 @@ function extractExportPayload(overrideSpreadsheetId) {
   });
 
   const cleanVal = function (v) {
+    if (v instanceof Date && !isNaN(v.getTime())) {
+      return Utilities.formatDate(v, Session.getScriptTimeZone() || 'Asia/Jakarta', 'yyyy-MM-dd');
+    }
     const s = String(v == null ? '' : v).trim();
     return s === '-' ? '' : s;
   };
@@ -1037,10 +1042,14 @@ function doPost(e) {
     const disks = Array.isArray(data.disks) ? data.disks : [];
 
     disks.forEach(function (disk) {
+      const rawTab = String(disk.sheetName || '').trim();
       const sheetName = cleanSheetName(disk.sheetName || disk.name);
-      let sheet = ss.getSheetByName(sheetName);
+      let sheet = rawTab ? ss.getSheetByName(rawTab) : null;
       if (!sheet) {
-        sheet = ss.insertSheet(sheetName);
+        sheet = ss.getSheetByName(sheetName);
+      }
+      if (!sheet) {
+        sheet = ss.insertSheet(rawTab || sheetName);
       } else {
         sheet.clear();
       }
