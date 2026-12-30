@@ -1217,7 +1217,7 @@ fun HomeScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "Pilih cara menambahkan foto fisik untuk "${targetDisk.name}".",
+                        "Pilih cara menambahkan foto fisik untuk '${targetDisk.name}'.",
                         fontSize = 13.sp,
                         color = Slate500
                     )
