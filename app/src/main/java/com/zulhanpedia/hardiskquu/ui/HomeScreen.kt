@@ -41,9 +41,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -140,6 +143,7 @@ fun HomeScreen(
     var activeSheetId by remember { mutableStateOf("ALL") }
     var currentFolderId by remember { mutableStateOf("") }
     var highlightedFolderId by remember { mutableStateOf("") }
+    var foundBanner by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var showAddDisk by remember { mutableStateOf(false) }
     var editingDisk by remember { mutableStateOf<HardDisk?>(null) }
@@ -193,6 +197,7 @@ fun HomeScreen(
             }
             activeSheetId != "ALL" -> {
                 highlightedFolderId = ""
+                foundBanner = null
                 activeSheetId = "ALL"
             }
         }
@@ -788,6 +793,8 @@ fun HomeScreen(
                     currentFolderId = currentFolderId,
                     activeDisk = activeDisk,
                     highlightedFolderId = highlightedFolderId,
+                    foundBanner = foundBanner,
+                    onDismissFoundBanner = { foundBanner = null },
                     searchQuery = searchQuery,
                     lastSyncedAt = lastSyncedAt,
                     isPullingSheets = isPullingSheets,
@@ -802,12 +809,22 @@ fun HomeScreen(
                         activeSheetId = id
                         currentFolderId = ""
                         highlightedFolderId = ""
+                        foundBanner = null
                     },
                     onOpenFolder = { diskId, folderId, highlightId ->
                         focusManager.clearFocus()
                         activeSheetId = diskId
                         currentFolderId = folderId
                         highlightedFolderId = highlightId
+                        if (searchQuery.isNotBlank() && highlightId.isNotBlank()) {
+                            val foundDisk = disks.find { it.id == diskId }
+                            val foundFolder = foundDisk?.folders?.find { it.id == highlightId }
+                            foundBanner = if (foundDisk != null && foundFolder != null) {
+                                Triple(foundDisk.id, foundFolder.name, foundDisk.name)
+                            } else {
+                                null
+                            }
+                        }
                     },
                     onAddDisk = { editingDisk = null; showAddDisk = true },
                     onEditDisk = { d -> editingDisk = d; showAddDisk = true },
@@ -1350,6 +1367,8 @@ private fun CatalogTab(
     currentFolderId: String,
     activeDisk: HardDisk?,
     highlightedFolderId: String,
+    foundBanner: Triple<String, String, String>? = null,
+    onDismissFoundBanner: () -> Unit = {},
     searchQuery: String,
     lastSyncedAt: String,
     isPullingSheets: Boolean = false,
@@ -1645,6 +1664,52 @@ private fun CatalogTab(
                 }
             }
         } else {
+            val activeFound = foundBanner
+            if (activeFound != null && activeFound.first == activeSheetId) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFFFFBEB))
+                        .border(1.dp, Color(0xFFFCD34D), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Icon(
+                        AppIcons.Folder,
+                        contentDescription = null,
+                        tint = Color(0xFFD97706),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Slate900)) {
+                                append(activeFound.second)
+                            }
+                            append(" ditemukan pada hardisk ")
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Emerald700)) {
+                                append(activeFound.third)
+                            }
+                        },
+                        fontSize = 13.sp,
+                        color = Slate700,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = onDismissFoundBanner,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            AppIcons.Close,
+                            contentDescription = "Tutup",
+                            tint = Slate500,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 SheetTabButton("Ringkasan", activeSheetId == "ALL") { onSelectSheet("ALL") }
             }
