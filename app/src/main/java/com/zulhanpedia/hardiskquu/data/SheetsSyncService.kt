@@ -147,11 +147,14 @@ object SheetsSyncService {
             val tokenParam = if (sessionToken.isNotBlank()) {
                 "&sessionToken=" + URLEncoder.encode(sessionToken.trim(), "UTF-8")
             } else ""
-            val targetUrl = "$webhook${sep}action=export$idParam$tokenParam"
+            val targetUrl = "$webhook${sep}action=export$idParam$tokenParam&_t=${System.currentTimeMillis()}"
 
             val conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = true
+                useCaches = false
+                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("Pragma", "no-cache")
                 connectTimeout = 20000
                 readTimeout = 30000
             }
@@ -209,20 +212,7 @@ object SheetsSyncService {
                 }
 
                 val rawName = d.optString("name", cleanSheet).ifBlank { cleanSheet }.trim()
-                val monthsId = listOf("Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember")
-                val isoMatch = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$").find(rawName)
-                val cleanDisplayName = when {
-                    isoMatch != null -> {
-                        val strippedSheet = cleanSheet.replace(Regex("^(?:HD|HDD|DISK)_+", RegexOption.IGNORE_CASE), "").replace("_", " ").trim()
-                        if (strippedSheet.isNotBlank() && !Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(strippedSheet)) {
-                            strippedSheet
-                        } else {
-                            val mIdx = isoMatch.groupValues[2].toIntOrNull()?.minus(1) ?: -1
-                            if (mIdx in 0..11) "${monthsId[mIdx]} ${isoMatch.groupValues[1]}" else rawName
-                        }
-                    }
-                    else -> rawName
-                }
+                val cleanDisplayName = cleanIsoDateName(rawName, cleanSheet)
 
                 HardDisk(
                     id = "hdd-${UUID.randomUUID()}",
@@ -236,6 +226,19 @@ object SheetsSyncService {
                     folders = folders
                 )
             }
+        }
+    }
+
+    internal fun cleanIsoDateName(rawName: String, cleanSheet: String): String {
+        val trimmed = rawName.trim()
+        val monthsId = listOf("Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember")
+        val isoMatch = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$").find(trimmed) ?: return trimmed
+        val strippedSheet = cleanSheet.replace(Regex("^(?:HD|HDD|DISK)_+", RegexOption.IGNORE_CASE), "").replace("_", " ").trim()
+        return if (strippedSheet.isNotBlank() && !Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(strippedSheet)) {
+            strippedSheet
+        } else {
+            val mIdx = isoMatch.groupValues[2].toIntOrNull()?.minus(1) ?: -1
+            if (mIdx in 0..11) "${monthsId[mIdx]} ${isoMatch.groupValues[1]}" else trimmed
         }
     }
 }

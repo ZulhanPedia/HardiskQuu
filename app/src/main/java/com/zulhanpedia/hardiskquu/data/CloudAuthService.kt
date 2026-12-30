@@ -157,9 +157,10 @@ object CloudAuthService {
                 )
             }
 
+            val rawName = d.optString("name", cleanSheet).ifBlank { cleanSheet }
             HardDisk(
                 id = "hdd-${UUID.randomUUID()}",
-                name = d.optString("name", cleanSheet).ifBlank { cleanSheet },
+                name = SheetsSyncService.cleanIsoDateName(rawName, cleanSheet),
                 sheetName = cleanSheet.ifBlank { "Hardisk_${i + 1}" },
                 brand = d.optString("brand"),
                 capacity = d.optString("capacity"),

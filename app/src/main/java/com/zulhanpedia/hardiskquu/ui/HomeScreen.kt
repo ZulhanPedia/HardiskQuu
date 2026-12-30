@@ -295,58 +295,97 @@ fun HomeScreen(
         }
     }
 
-    fun pullLatestSilently() {
-        val hasWebhook = settings.webhookUrl.trim().startsWith("https://script.google.com/")
-        if (!hasWebhook || isSyncingSheets || pendingDeletedSheets.isNotEmpty()) return
+    val latestDisks by rememberUpdatedState(disks)
+    val latestSettings by rememberUpdatedState(settings)
+    val latestAuth by rememberUpdatedState(authSession)
+    val latestIsSyncing by rememberUpdatedState(isSyncingSheets)
+    val latestIsPulling by rememberUpdatedState(isPullingSheets)
+    val latestPendingDeleted by rememberUpdatedState(pendingDeletedSheets)
+
+    fun applyPulledDisks(pulled: List<HardDisk>) {
+        if (pulled.isEmpty()) return
+        val merged = mergePulledKeepingLocalMedia(latestDisks, pulled)
+        persist(merged, autoSync = false)
+        if (activeSheetId != "ALL" && merged.none { it.id == activeSheetId }) {
+            activeSheetId = "ALL"
+            currentFolderId = ""
+        }
+        val stamp = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
+        lastSyncedAt = stamp
+        syncError = ""
+        repository.saveLastSyncedAt(stamp)
+    }
+
+    fun pullLatestSilently(force: Boolean = false) {
+        val curSettings = latestSettings
+        val curAuth = latestAuth
+        val hasWebhook = curSettings.webhookUrl.trim().startsWith("https://script.google.com/")
+        if (!hasWebhook || latestIsSyncing || latestIsPulling) return
+        if (latestPendingDeleted.isNotEmpty()) {
+            runSync(latestDisks, curSettings, isAuto = true)
+            return
+        }
         val now = System.currentTimeMillis()
-        if (now - lastAutoPullMs < 12000L) return
+        if (!force && now - lastAutoPullMs < 5000L) return
         lastAutoPullMs = now
+        isPullingSheets = true
 
         scope.launch {
-            if (authSession.isLoggedIn) {
-                CloudAuthService.pullWithSession(settings.webhookUrl, authSession.token, settings)
-                    .onSuccess { bundle ->
+            try {
+                var pulledOk = false
+                if (curAuth.isLoggedIn) {
+                    val authRes = CloudAuthService.pullWithSession(curSettings.webhookUrl, curAuth.token, curSettings)
+                    authRes.onSuccess { bundle ->
+                        pulledOk = true
                         settings = bundle.settings
                         repository.saveSettings(bundle.settings)
                         if (bundle.disks.isNotEmpty()) {
-                            val merged = mergePulledKeepingLocalMedia(disks, bundle.disks)
-                            persist(merged, autoSync = false)
-                            if (activeSheetId != "ALL" && merged.none { it.id == activeSheetId }) {
-                                activeSheetId = "ALL"
-                                currentFolderId = ""
-                            }
-                            val stamp = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
-                            lastSyncedAt = stamp
-                            repository.saveLastSyncedAt(stamp)
+                            applyPulledDisks(bundle.disks)
                         }
                     }
-            } else if (settings.autoSyncSheets) {
-                SheetsSyncService.pullAllDisks(settings, authSession.token)
-                    .onSuccess { pulled ->
+                }
+                if (!pulledOk) {
+                    val fallbackRes = SheetsSyncService.pullAllDisks(curSettings, curAuth.token)
+                    fallbackRes.onSuccess { pulled ->
+                        pulledOk = true
                         if (pulled.isNotEmpty()) {
-                            val merged = mergePulledKeepingLocalMedia(disks, pulled)
-                            persist(merged, autoSync = false)
-                            if (activeSheetId != "ALL" && merged.none { it.id == activeSheetId }) {
-                                activeSheetId = "ALL"
-                                currentFolderId = ""
-                            }
-                            val stamp = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
-                            lastSyncedAt = stamp
-                            repository.saveLastSyncedAt(stamp)
+                            applyPulledDisks(pulled)
                         }
                     }
+                }
+                if (!pulledOk) {
+                    lastAutoPullMs = System.currentTimeMillis() - 3000L
+                }
+            } finally {
+                isPullingSheets = false
             }
         }
     }
 
-    LaunchedEffect(Unit) {
-        pullLatestSilently()
+    LaunchedEffect(settings.webhookUrl, authSession.isLoggedIn) {
+        pullLatestSilently(force = true)
+    }
+
+    LaunchedEffect(currentTab) {
+        if (currentTab == AppTab.CATALOG) {
+            pullLatestSilently(force = false)
+        }
+    }
+
+    LaunchedEffect(lifecycleOwner, currentTab, settings.webhookUrl, authSession.isLoggedIn) {
+        if (!settings.webhookUrl.trim().startsWith("https://script.google.com/")) return@LaunchedEffect
+        while (true) {
+            delay(20_000L)
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && currentTab == AppTab.CATALOG) {
+                pullLatestSilently(force = false)
+            }
+        }
     }
 
     DisposableEffect(lifecycleOwner, settings.webhookUrl, authSession.isLoggedIn) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                pullLatestSilently()
+                pullLatestSilently(force = true)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -620,6 +659,7 @@ fun HomeScreen(
                     highlightedFolderId = highlightedFolderId,
                     searchQuery = searchQuery,
                     lastSyncedAt = lastSyncedAt,
+                    isPullingSheets = isPullingSheets,
                     onSearchChange = { searchQuery = it },
                     onSelectSheet = { id ->
                         focusManager.clearFocus()
@@ -1103,6 +1143,7 @@ private fun CatalogTab(
     highlightedFolderId: String,
     searchQuery: String,
     lastSyncedAt: String,
+    isPullingSheets: Boolean = false,
     onSearchChange: (String) -> Unit,
     onSelectSheet: (String) -> Unit,
     onOpenFolder: (String, String, String) -> Unit,
@@ -1198,6 +1239,13 @@ private fun CatalogTab(
                         "Tekan kembali untuk batal",
                         fontSize = 11.sp,
                         color = Slate400
+                    )
+                } else if (isPullingSheets) {
+                    Text(
+                        "Menyegarkan Sheets...",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Emerald700
                     )
                 }
             }
