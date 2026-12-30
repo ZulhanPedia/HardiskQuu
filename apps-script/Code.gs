@@ -821,6 +821,25 @@ function extractExportPayload(overrideSpreadsheetId) {
     return s === '-' ? '' : s;
   };
 
+  const formatDiskNameCell = function (v, fallbackSheetName) {
+    if (v instanceof Date && !isNaN(v.getTime())) {
+      const sheetClean = String(fallbackSheetName || '').replace(/^(?:HD|HDD|DISK)_+/i, '').replace(/_+/g, ' ').trim();
+      if (sheetClean && !/^d{4}-d{2}-d{2}$/.test(sheetClean)) {
+        return sheetClean;
+      }
+      const months = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+      return months[v.getMonth()] + ' ' + v.getFullYear();
+    }
+    const s = cleanVal(v);
+    if (/^d{4}-d{2}-d{2}$/.test(s)) {
+      const parts = s.split('-');
+      const months = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+      const m = Number(parts[1]) - 1;
+      if (m >= 0 && m < 12) return months[m] + ' ' + parts[0];
+    }
+    return s || fallbackSheetName;
+  };
+
   const disks = diskSheets.map(function (s) {
     const meta = s.getRange(1, 1, 2, 6).getValues();
     const lastRow = s.getLastRow();
@@ -844,7 +863,7 @@ function extractExportPayload(overrideSpreadsheetId) {
       });
     }
     return {
-      name: cleanVal(meta[0] && meta[0][1]) || s.getName(),
+      name: formatDiskNameCell(meta[0] && meta[0][1], s.getName()),
       sheetName: s.getName(),
       brand: cleanVal(meta[0] && meta[0][3]),
       capacity: cleanVal(meta[0] && meta[0][5]),
@@ -1086,11 +1105,31 @@ function doPost(e) {
       sheet.autoResizeColumns(1, FOLDER_HEADER.length);
     });
 
+    const deletedNames = Array.isArray(data.deletedSheetNames) ? data.deletedSheetNames : [];
+    const activeSet = {};
+    disks.forEach(function (d) {
+      activeSet[String(d.sheetName || '').trim().toLowerCase()] = true;
+      activeSet[cleanSheetName(d.sheetName || d.name).toLowerCase()] = true;
+    });
+
+    deletedNames.forEach(function (delName) {
+      const rawDel = String(delName || '').trim();
+      if (!rawDel || rawDel === INDEX_SHEET_NAME) return;
+      const cleanDel = cleanSheetName(rawDel);
+      if (activeSet[rawDel.toLowerCase()] || activeSet[cleanDel.toLowerCase()]) return;
+      const allSheets = ss.getSheets();
+      if (allSheets.length <= 1) return;
+      const target = ss.getSheetByName(rawDel) || ss.getSheetByName(cleanDel);
+      if (target && target.getName() !== INDEX_SHEET_NAME) {
+        ss.deleteSheet(target);
+      }
+    });
+
     if (data.includeIndexSheet !== false) {
       rebuildIndexSheet(data.spreadsheetId);
     }
 
-    return jsonResponse({ ok: true, sheetsUpdated: disks.length });
+    return jsonResponse({ ok: true, sheetsUpdated: disks.length, sheetsDeleted: deletedNames.length });
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) });
   }

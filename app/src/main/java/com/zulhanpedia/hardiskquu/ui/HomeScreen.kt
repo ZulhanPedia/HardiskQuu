@@ -31,12 +31,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.zulhanpedia.hardiskquu.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -181,11 +184,19 @@ fun HomeScreen(
         // Popup snackbar dinonaktifkan; status sync & error tampil inline di halaman.
     }
 
-    fun runSync(targetDisks: List<HardDisk>, targetSettings: AppSettings, isAuto: Boolean) {
+    var pendingDeletedSheets by remember { mutableStateOf<List<String>>(emptyList()) }
+    var lastAutoPullMs by remember { mutableStateOf(0L) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    fun runSync(targetDisks: List<HardDisk>, targetSettings: AppSettings, isAuto: Boolean, extraDeleted: List<String> = emptyList()) {
         val webhook = targetSettings.webhookUrl.trim()
         if (!webhook.startsWith("https://script.google.com/")) {
             if (!isAuto) notify("Isi URL Web App Google Apps Script terlebih dahulu.", true)
             return
+        }
+        val toDelete = (pendingDeletedSheets + extraDeleted).filter { it.isNotBlank() }.distinct()
+        if (extraDeleted.isNotEmpty()) {
+            pendingDeletedSheets = toDelete
         }
         if (isSyncingSheets) {
             pendingSync = targetDisks to targetSettings
@@ -194,9 +205,10 @@ fun HomeScreen(
         isSyncingSheets = true
         syncError = ""
         scope.launch {
-            val res = SheetsSyncService.syncAllDisks(targetDisks, targetSettings, authSession.token)
+            val res = SheetsSyncService.syncAllDisks(targetDisks, targetSettings, authSession.token, toDelete)
             isSyncingSheets = false
             res.onSuccess {
+                pendingDeletedSheets = pendingDeletedSheets.filterNot { it in toDelete }
                 val stamp = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
                 lastSyncedAt = stamp
                 syncError = ""
@@ -218,11 +230,11 @@ fun HomeScreen(
         }
     }
 
-    fun persist(next: List<HardDisk>, autoSync: Boolean = true) {
+    fun persist(next: List<HardDisk>, autoSync: Boolean = true, deletedSheets: List<String> = emptyList()) {
         disks = next
         repository.saveDisks(next)
         if (autoSync && settings.autoSyncSheets && settings.webhookUrl.trim().startsWith("https://script.google.com/")) {
-            runSync(next, settings, isAuto = true)
+            runSync(next, settings, isAuto = true, extraDeleted = deletedSheets)
         }
     }
 
@@ -283,35 +295,62 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
+    fun pullLatestSilently() {
         val hasWebhook = settings.webhookUrl.trim().startsWith("https://script.google.com/")
-        if (!hasWebhook) return@LaunchedEffect
+        if (!hasWebhook || isSyncingSheets || pendingDeletedSheets.isNotEmpty()) return
+        val now = System.currentTimeMillis()
+        if (now - lastAutoPullMs < 12000L) return
+        lastAutoPullMs = now
 
-        if (authSession.isLoggedIn) {
-            CloudAuthService.pullWithSession(settings.webhookUrl, authSession.token, settings)
-                .onSuccess { bundle ->
-                    settings = bundle.settings
-                    repository.saveSettings(bundle.settings)
-                    if (bundle.disks.isNotEmpty()) {
-                        val merged = mergePulledKeepingLocalMedia(disks, bundle.disks)
-                        persist(merged, autoSync = false)
-                        val stamp = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(Date())
-                        lastSyncedAt = stamp
-                        repository.saveLastSyncedAt(stamp)
+        scope.launch {
+            if (authSession.isLoggedIn) {
+                CloudAuthService.pullWithSession(settings.webhookUrl, authSession.token, settings)
+                    .onSuccess { bundle ->
+                        settings = bundle.settings
+                        repository.saveSettings(bundle.settings)
+                        if (bundle.disks.isNotEmpty()) {
+                            val merged = mergePulledKeepingLocalMedia(disks, bundle.disks)
+                            persist(merged, autoSync = false)
+                            if (activeSheetId != "ALL" && merged.none { it.id == activeSheetId }) {
+                                activeSheetId = "ALL"
+                                currentFolderId = ""
+                            }
+                            val stamp = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
+                            lastSyncedAt = stamp
+                            repository.saveLastSyncedAt(stamp)
+                        }
                     }
-                }
-        } else if (settings.autoSyncSheets) {
-            SheetsSyncService.pullAllDisks(settings, authSession.token)
-                .onSuccess { pulled ->
-                    if (pulled.isNotEmpty()) {
-                        val merged = mergePulledKeepingLocalMedia(disks, pulled)
-                        persist(merged, autoSync = false)
-                        val stamp = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(Date())
-                        lastSyncedAt = stamp
-                        repository.saveLastSyncedAt(stamp)
+            } else if (settings.autoSyncSheets) {
+                SheetsSyncService.pullAllDisks(settings, authSession.token)
+                    .onSuccess { pulled ->
+                        if (pulled.isNotEmpty()) {
+                            val merged = mergePulledKeepingLocalMedia(disks, pulled)
+                            persist(merged, autoSync = false)
+                            if (activeSheetId != "ALL" && merged.none { it.id == activeSheetId }) {
+                                activeSheetId = "ALL"
+                                currentFolderId = ""
+                            }
+                            val stamp = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
+                            lastSyncedAt = stamp
+                            repository.saveLastSyncedAt(stamp)
+                        }
                     }
-                }
+            }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        pullLatestSilently()
+    }
+
+    DisposableEffect(lifecycleOwner, settings.webhookUrl, authSession.isLoggedIn) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                pullLatestSilently()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -905,7 +944,8 @@ fun HomeScreen(
                 deleteLocalImageIfOwned(context, target.drivePhotoUri)
                 deleteLocalImageIfOwned(context, target.screenshotUri)
                 val next = disks.filterNot { it.id == target.id }
-                persist(next)
+                val deletedTab = target.sheetName.ifBlank { target.name }
+                persist(next, autoSync = true, deletedSheets = listOf(deletedTab))
                 activeSheetId = "ALL"
                 currentFolderId = ""
                 confirmDeleteDisk = null

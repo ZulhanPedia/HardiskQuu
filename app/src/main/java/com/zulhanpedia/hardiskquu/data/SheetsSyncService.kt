@@ -13,7 +13,8 @@ object SheetsSyncService {
     suspend fun syncAllDisks(
         disks: List<HardDisk>,
         settings: AppSettings,
-        sessionToken: String = ""
+        sessionToken: String = "",
+        deletedSheetNames: List<String> = emptyList()
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val webhook = settings.webhookUrl.trim()
@@ -30,6 +31,11 @@ object SheetsSyncService {
                 .put("spreadsheetName", settings.spreadsheetName)
                 .put("spreadsheetId", cleanSheetId)
                 .put("includeIndexSheet", settings.includeIndexSheet)
+            if (deletedSheetNames.isNotEmpty()) {
+                val delArr = JSONArray()
+                deletedSheetNames.filter { it.isNotBlank() }.distinct().forEach { delArr.put(it) }
+                payload.put("deletedSheetNames", delArr)
+            }
             if (sessionToken.isNotBlank()) {
                 payload.put("sessionToken", sessionToken)
             }
@@ -202,9 +208,25 @@ object SheetsSyncService {
                     )
                 }
 
+                val rawName = d.optString("name", cleanSheet).ifBlank { cleanSheet }.trim()
+                val monthsId = listOf("Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember")
+                val isoMatch = Regex("^(\d{4})-(\d{2})-(\d{2})$").find(rawName)
+                val cleanDisplayName = when {
+                    isoMatch != null -> {
+                        val strippedSheet = cleanSheet.replace(Regex("^(?:HD|HDD|DISK)_+", RegexOption.IGNORE_CASE), "").replace("_", " ").trim()
+                        if (strippedSheet.isNotBlank() && !Regex("^\d{4}-\d{2}-\d{2}$").matches(strippedSheet)) {
+                            strippedSheet
+                        } else {
+                            val mIdx = isoMatch.groupValues[2].toIntOrNull()?.minus(1) ?: -1
+                            if (mIdx in 0..11) "${monthsId[mIdx]} ${isoMatch.groupValues[1]}" else rawName
+                        }
+                    }
+                    else -> rawName
+                }
+
                 HardDisk(
                     id = "hdd-${UUID.randomUUID()}",
-                    name = d.optString("name", cleanSheet).ifBlank { cleanSheet },
+                    name = cleanDisplayName,
                     sheetName = cleanSheet.ifBlank { "Hardisk_${i + 1}" },
                     brand = d.optString("brand"),
                     capacity = d.optString("capacity"),
