@@ -304,10 +304,16 @@ fun HomeScreen(
         return pulled.map { p ->
             val old = byKey[p.sheetName.lowercase()] ?: byKey[p.name.lowercase()]
             if (old != null) {
+                val mergedPhoto = if (p.drivePhotoUri.startsWith("http://", true) || p.drivePhotoUri.startsWith("https://", true)) {
+                    p.drivePhotoUri
+                } else old.drivePhotoUri
+                val mergedShot = if (p.screenshotUri.startsWith("http://", true) || p.screenshotUri.startsWith("https://", true)) {
+                    p.screenshotUri
+                } else old.screenshotUri
                 p.copy(
                     id = old.id,
-                    drivePhotoUri = old.drivePhotoUri,
-                    screenshotUri = old.screenshotUri,
+                    drivePhotoUri = mergedPhoto,
+                    screenshotUri = mergedShot,
                     notes = p.notes.ifBlank { old.notes }
                 )
             } else {
@@ -426,10 +432,32 @@ fun HomeScreen(
                     if (diskSnapshot.drivePhotoUri.isNotBlank() && diskSnapshot.drivePhotoUri != savedUri) {
                         deleteLocalImageIfOwned(context, diskSnapshot.drivePhotoUri)
                     }
-                    persist(disks.map { if (it.id == diskSnapshot.id) it.copy(drivePhotoUri = savedUri) else it })
-                    notify("Foto hardisk tersimpan permanen.")
-                } else {
-                    notify("Gagal menyimpan foto hardisk.", true)
+                    persist(
+                        latestDisks.map { if (it.id == diskSnapshot.id) it.copy(drivePhotoUri = savedUri) else it },
+                        autoSync = false
+                    )
+                    if (latestSettings.webhookUrl.trim().startsWith("https://script.google.com/")) {
+                        val upRes = SheetsSyncService.uploadDiskPhoto(
+                            context = context,
+                            sheetName = diskSnapshot.sheetName,
+                            diskName = diskSnapshot.name,
+                            kind = "drive",
+                            localUriString = savedUri,
+                            clear = false,
+                            settings = latestSettings,
+                            sessionToken = latestAuth.token
+                        )
+                        upRes.onSuccess { cloudUrl ->
+                            if (cloudUrl.isNotBlank()) {
+                                persist(
+                                    latestDisks.map { if (it.id == diskSnapshot.id) it.copy(drivePhotoUri = cloudUrl) else it },
+                                    autoSync = false
+                                )
+                            }
+                        }.onFailure { err ->
+                            syncError = err.message ?: "Foto tersimpan lokal (belum tersinkron ke Drive)."
+                        }
+                    }
                 }
             }
         }
@@ -444,10 +472,32 @@ fun HomeScreen(
                     if (diskSnapshot.screenshotUri.isNotBlank() && diskSnapshot.screenshotUri != savedUri) {
                         deleteLocalImageIfOwned(context, diskSnapshot.screenshotUri)
                     }
-                    persist(disks.map { if (it.id == diskSnapshot.id) it.copy(screenshotUri = savedUri) else it })
-                    notify("Screenshot isi folder tersimpan permanen.")
-                } else {
-                    notify("Gagal menyimpan screenshot.", true)
+                    persist(
+                        latestDisks.map { if (it.id == diskSnapshot.id) it.copy(screenshotUri = savedUri) else it },
+                        autoSync = false
+                    )
+                    if (latestSettings.webhookUrl.trim().startsWith("https://script.google.com/")) {
+                        val upRes = SheetsSyncService.uploadDiskPhoto(
+                            context = context,
+                            sheetName = diskSnapshot.sheetName,
+                            diskName = diskSnapshot.name,
+                            kind = "screenshot",
+                            localUriString = savedUri,
+                            clear = false,
+                            settings = latestSettings,
+                            sessionToken = latestAuth.token
+                        )
+                        upRes.onSuccess { cloudUrl ->
+                            if (cloudUrl.isNotBlank()) {
+                                persist(
+                                    latestDisks.map { if (it.id == diskSnapshot.id) it.copy(screenshotUri = cloudUrl) else it },
+                                    autoSync = false
+                                )
+                            }
+                        }.onFailure { err ->
+                            syncError = err.message ?: "Screenshot tersimpan lokal (belum tersinkron ke Drive)."
+                        }
+                    }
                 }
             }
         }
@@ -1069,15 +1119,32 @@ fun HomeScreen(
                 if (isPhoto) photoPicker.launch("image/*") else screenshotPicker.launch("image/*")
             },
             onRemove = {
-                if (activeDisk != null) {
-                    val oldUri = if (isPhoto) activeDisk.drivePhotoUri else activeDisk.screenshotUri
+                val diskSnapshot = activeDisk
+                if (diskSnapshot != null) {
+                    val oldUri = if (isPhoto) diskSnapshot.drivePhotoUri else diskSnapshot.screenshotUri
                     deleteLocalImageIfOwned(context, oldUri)
-                    persist(disks.map {
-                        if (it.id != activeDisk.id) it else {
-                            if (isPhoto) it.copy(drivePhotoUri = "") else it.copy(screenshotUri = "")
+                    persist(
+                        latestDisks.map {
+                            if (it.id != diskSnapshot.id) it else {
+                                if (isPhoto) it.copy(drivePhotoUri = "") else it.copy(screenshotUri = "")
+                            }
+                        },
+                        autoSync = false
+                    )
+                    if (latestSettings.webhookUrl.trim().startsWith("https://script.google.com/")) {
+                        scope.launch {
+                            SheetsSyncService.uploadDiskPhoto(
+                                context = context,
+                                sheetName = diskSnapshot.sheetName,
+                                diskName = diskSnapshot.name,
+                                kind = if (isPhoto) "drive" else "screenshot",
+                                localUriString = "",
+                                clear = true,
+                                settings = latestSettings,
+                                sessionToken = latestAuth.token
+                            )
                         }
-                    })
-                    notify("$title dihapus.")
+                    }
                 }
             }
         )

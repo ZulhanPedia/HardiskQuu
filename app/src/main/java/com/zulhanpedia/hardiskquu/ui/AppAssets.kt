@@ -38,6 +38,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 import java.util.UUID
 
 private fun strokeIcon(name: String, block: PathBuilder.() -> Unit): ImageVector {
@@ -497,9 +500,63 @@ private object BitmapCache {
     }
 }
 
+private fun remoteCacheFile(context: Context, urlString: String): File {
+    val dir = File(context.cacheDir, "remote_media").apply { mkdirs() }
+    val digest = MessageDigest.getInstance("SHA-256").digest(urlString.toByteArray(Charsets.UTF_8))
+    val key = digest.take(16).joinToString("") { "%02x".format(it) }
+    return File(dir, "$key.img")
+}
+
+private fun downloadRemoteImageToCache(context: Context, urlString: String): File? {
+    val cacheFile = remoteCacheFile(context, urlString)
+    if (cacheFile.exists() && cacheFile.length() > 0L) return cacheFile
+    return runCatching {
+        var currentUrl = urlString
+        var redirects = 0
+        while (redirects < 5) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                connectTimeout = 15000
+                readTimeout = 20000
+                setRequestProperty("User-Agent", "HardiskQuu-Android")
+            }
+            val code = conn.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val next = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (next.isNullOrBlank()) return null
+                currentUrl = next
+                redirects += 1
+                continue
+            }
+            if (code !in 200..299) {
+                conn.disconnect()
+                return null
+            }
+            val tmp = File(cacheFile.parentFile, cacheFile.name + ".tmp")
+            conn.inputStream.use { input ->
+                FileOutputStream(tmp).use { output -> input.copyTo(output) }
+            }
+            conn.disconnect()
+            if (tmp.length() <= 0L) {
+                tmp.delete()
+                return null
+            }
+            tmp.renameTo(cacheFile)
+            return cacheFile
+        }
+        null
+    }.getOrNull()
+}
+
 private fun openImageStream(context: Context, uriString: String): InputStream? {
     val trimmed = uriString.trim()
     if (trimmed.isBlank()) return null
+    if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+        val f = downloadRemoteImageToCache(context, trimmed) ?: return null
+        return if (f.exists()) f.inputStream() else null
+    }
     val uri = Uri.parse(trimmed)
     return when {
         uri.scheme == "file" -> {

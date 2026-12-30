@@ -1,9 +1,16 @@
 package com.zulhanpedia.hardiskquu.data
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -69,8 +76,15 @@ object SheetsSyncService {
                             .put("parentPath", parentPath)
                     )
                 }
-                val cleanBase = d.sheetName.trim().trimStart('_')
-                val fullSheetName = if (cleanPrefix.isNotBlank()) "${cleanPrefix}_$cleanBase" else cleanBase
+                val existingTab = d.sheetName.trim()
+                val fullSheetName = if (existingTab.isNotBlank()) {
+                    existingTab
+                } else {
+                    val base = d.name.trim().replace(Regex("[^A-Za-z0-9_]"), "_").trim('_').ifBlank { "Hardisk" }
+                    if (cleanPrefix.isNotBlank()) "${cleanPrefix}_$base" else base
+                }
+                val photoUrl = if (d.drivePhotoUri.startsWith("http://", true) || d.drivePhotoUri.startsWith("https://", true)) d.drivePhotoUri.trim() else ""
+                val shotUrl = if (d.screenshotUri.startsWith("http://", true) || d.screenshotUri.startsWith("https://", true)) d.screenshotUri.trim() else ""
                 disksArr.put(
                     JSONObject()
                         .put("name", d.name)
@@ -82,6 +96,8 @@ object SheetsSyncService {
                         .put("notes", d.notes)
                         .put("hasDrivePhoto", d.drivePhotoUri.isNotBlank())
                         .put("hasScreenshot", d.screenshotUri.isNotBlank())
+                        .put("drivePhotoUrl", photoUrl)
+                        .put("screenshotUrl", shotUrl)
                         .put("updatedAt", d.updatedAt)
                         .put("folders", fArr)
                 )
@@ -136,6 +152,110 @@ object SheetsSyncService {
             }
 
             "Tersinkron ${disks.size} sheet ke Google Sheets."
+        }
+    }
+
+    private fun encodeLocalImageToJpegBase64(context: Context, uriString: String, maxDim: Int = 800): String {
+        val rawStream = when {
+            uriString.startsWith("file://") -> Uri.parse(uriString).path?.let { File(it).takeIf { f -> f.exists() }?.inputStream() }
+            uriString.startsWith("/") -> File(uriString).takeIf { it.exists() }?.inputStream()
+            else -> context.contentResolver.openInputStream(Uri.parse(uriString))
+        } ?: error("File foto lokal tidak dapat dibaca.")
+        val rawBytes = rawStream.use { it.readBytes() }
+        val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+            ?: error("Format foto tidak didukung.")
+        val curMax = maxOf(decoded.width, decoded.height)
+        val scaled = if (curMax > maxDim) {
+            val ratio = maxDim.toFloat() / curMax.toFloat()
+            val tw = (decoded.width * ratio).toInt().coerceAtLeast(1)
+            val th = (decoded.height * ratio).toInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(decoded, tw, th, true).also {
+                if (it !== decoded) decoded.recycle()
+            }
+        } else decoded
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 76, out)
+        scaled.recycle()
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
+    suspend fun uploadDiskPhoto(
+        context: Context,
+        sheetName: String,
+        diskName: String,
+        kind: String,
+        localUriString: String,
+        clear: Boolean,
+        settings: AppSettings,
+        sessionToken: String = ""
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val webhook = settings.webhookUrl.trim()
+            require(webhook.startsWith("https://script.google.com/")) {
+                "URL Web App Google Apps Script belum diatur."
+            }
+            val cleanSheetId = Regex("/spreadsheets/d/([a-zA-Z0-9_-]+)")
+                .find(settings.spreadsheetId.trim())?.groupValues?.getOrNull(1)
+                ?: settings.spreadsheetId.trim()
+            val base64 = if (clear) "" else encodeLocalImageToJpegBase64(context, localUriString, 800)
+            val payload = JSONObject()
+                .put("action", "upload_disk_photo")
+                .put("spreadsheetId", cleanSheetId)
+                .put("sheetName", sheetName.trim())
+                .put("diskName", diskName.trim())
+                .put("kind", if (kind == "screenshot") "screenshot" else "drive")
+                .put("clear", clear)
+                .put("imageBase64", base64)
+                .put("mimeType", "image/jpeg")
+            if (sessionToken.isNotBlank()) {
+                payload.put("sessionToken", sessionToken)
+            }
+
+            val conn = (URL(webhook).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                instanceFollowRedirects = false
+                connectTimeout = 20000
+                readTimeout = 35000
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                doOutput = true
+            }
+            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+
+            var code = conn.responseCode
+            var responseBody = ""
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val redirectUrl = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (!redirectUrl.isNullOrBlank()) {
+                    val getConn = (URL(redirectUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        instanceFollowRedirects = true
+                        connectTimeout = 20000
+                        readTimeout = 35000
+                    }
+                    code = getConn.responseCode
+                    val stream = if (code in 200..299) getConn.inputStream else (getConn.errorStream ?: getConn.inputStream)
+                    responseBody = stream?.bufferedReader()?.use { it.readText() } ?: ""
+                    getConn.disconnect()
+                }
+            } else {
+                val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+                responseBody = stream?.bufferedReader()?.use { it.readText() } ?: ""
+                conn.disconnect()
+            }
+
+            if (code !in 200..299) {
+                error("Google Sheets menolak unggah foto (HTTP $code).")
+            }
+            val trimmed = responseBody.trim()
+            if (!trimmed.startsWith("{")) {
+                error("Perbarui Code.gs di Google Apps Script agar sinkron foto aktif.")
+            }
+            val json = JSONObject(trimmed)
+            if (!json.optBoolean("ok", false)) {
+                error(json.optString("error", "Gagal mengunggah foto ke Google Drive."))
+            }
+            json.optString("url").trim()
         }
     }
 
@@ -211,6 +331,8 @@ object SheetsSyncService {
                     physicalLocation = d.optString("physicalLocation"),
                     connectionType = d.optString("connectionType", "USB 3.0"),
                     updatedAt = d.optString("updatedAt"),
+                    drivePhotoUri = d.optString("drivePhotoUrl").trim(),
+                    screenshotUri = d.optString("screenshotUrl").trim(),
                     folders = folders
                 )
             }

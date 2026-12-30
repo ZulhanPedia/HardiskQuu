@@ -144,6 +144,8 @@ object CloudAuthService {
                 physicalLocation = d.optString("physicalLocation"),
                 connectionType = d.optString("connectionType", "USB 3.0"),
                 updatedAt = d.optString("updatedAt"),
+                drivePhotoUri = d.optString("drivePhotoUrl").trim(),
+                screenshotUri = d.optString("screenshotUrl").trim(),
                 folders = folders
             )
         }

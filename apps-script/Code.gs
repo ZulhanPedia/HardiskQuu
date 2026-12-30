@@ -31,6 +31,7 @@ const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const GEMINI_FALLBACK_MODEL = 'gemini-helium';
 const INDEX_SHEET_NAME = 'Ringkasan_Hardisk';
 const INBOX_FOLDER_NAME = 'HardiskQuu_Inbox';
+const PHOTOS_FOLDER_NAME = 'HardiskQuu_Photos';
 const DONE_FOLDER_NAME = 'Selesai';
 const FOLDER_HEADER = ['No', 'Nama Folder', 'Nama Asli', 'Lokasi Folder', 'Kategori', 'Ukuran', 'Sumber', 'Catatan Isi', 'Tanggal'];
 
@@ -74,6 +75,94 @@ function cleanSheetName(name) {
     .replace(/_+/g, '_')
     .replace(/^_|_$/g, '');
   return (cleaned || 'Hardisk').slice(0, 90);
+}
+
+function isHttpUrl(val) {
+  const s = String(val || '').trim();
+  return /^https?:\/\//i.test(s);
+}
+
+function getOrCreatePhotosFolder() {
+  const iter = DriveApp.getFoldersByName(PHOTOS_FOLDER_NAME);
+  return iter.hasNext() ? iter.next() : DriveApp.createFolder(PHOTOS_FOLDER_NAME);
+}
+
+function savePhotoToDrive(base64Data, mimeType, fileLabel) {
+  const cleanB64 = String(base64Data || '').replace(/^data:[^;]+;base64,/, '').trim();
+  if (!cleanB64) {
+    throw new Error('Data gambar kosong.');
+  }
+  const safeMime = String(mimeType || 'image/jpeg').trim() || 'image/jpeg';
+  const ext = safeMime.indexOf('png') >= 0 ? 'png' : safeMime.indexOf('webp') >= 0 ? 'webp' : 'jpg';
+  const safeName = cleanSheetName(fileLabel || 'hardisk_photo') + '_' + Date.now() + '.' + ext;
+  const bytes = Utilities.base64Decode(cleanB64);
+  const blob = Utilities.newBlob(bytes, safeMime, safeName);
+  const folder = getOrCreatePhotosFolder();
+  const file = folder.createFile(blob);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  const fileId = file.getId();
+  return 'https://drive.google.com/thumbnail?id=' + fileId + '&sz=w800';
+}
+
+function findDiskSheet(ss, rawTab, sheetName, diskName) {
+  const rTab = String(rawTab || '').trim();
+  const sName = String(sheetName || '').trim();
+  const dName = String(diskName || '').trim();
+
+  if (rTab) {
+    const exact = ss.getSheetByName(rTab);
+    if (exact && exact.getName() !== INDEX_SHEET_NAME) return exact;
+  }
+  if (sName) {
+    const exactClean = ss.getSheetByName(sName);
+    if (exactClean && exactClean.getName() !== INDEX_SHEET_NAME) return exactClean;
+  }
+
+  const targetKeys = {};
+  if (rTab) {
+    targetKeys[rTab.toLowerCase()] = true;
+    targetKeys[cleanSheetName(rTab).toLowerCase()] = true;
+  }
+  if (sName) {
+    targetKeys[sName.toLowerCase()] = true;
+    targetKeys[cleanSheetName(sName).toLowerCase()] = true;
+  }
+  if (dName) {
+    targetKeys[dName.toLowerCase()] = true;
+    targetKeys[cleanSheetName(dName).toLowerCase()] = true;
+  }
+
+  const sheets = ss.getSheets();
+  for (let i = 0; i < sheets.length; i++) {
+    const sh = sheets[i];
+    const name = sh.getName();
+    if (name === INDEX_SHEET_NAME) continue;
+    const low = name.trim().toLowerCase();
+    const cleanLow = cleanSheetName(name).toLowerCase();
+    if (targetKeys[low] || targetKeys[cleanLow]) {
+      return sh;
+    }
+    if (SHEET_PREFIX) {
+      const prefixLow = (SHEET_PREFIX.replace(/_+$/, '') + '_').toLowerCase();
+      const stripped = cleanLow.indexOf(prefixLow) === 0 ? cleanLow.slice(prefixLow.length) : '';
+      if (stripped && targetKeys[stripped]) return sh;
+    }
+  }
+
+  if (dName) {
+    const dLow = dName.toLowerCase();
+    for (let i = 0; i < sheets.length; i++) {
+      const sh = sheets[i];
+      if (sh.getName() === INDEX_SHEET_NAME) continue;
+      try {
+        const b1 = String(sh.getRange(1, 2).getValue() || '').trim().toLowerCase();
+        if (b1 && b1 === dLow) return sh;
+      } catch (err) {
+        // ignore read error
+      }
+    }
+  }
+  return null;
 }
 
 function getTodayIso() {
@@ -365,10 +454,16 @@ function callGeminiScan(images, hintName) {
 
 function ensureDiskSheetHeader(sheet, meta) {
   const today = getTodayIso();
+  const photoCell = isHttpUrl(meta.drivePhotoUrl)
+    ? String(meta.drivePhotoUrl).trim()
+    : (meta.hasDrivePhoto ? 'Ada' : '-');
+  const shotCell = isHttpUrl(meta.screenshotUrl)
+    ? String(meta.screenshotUrl).trim()
+    : (meta.hasScreenshot ? 'Ada' : '-');
   const metaRows = [
     ['Hardisk', meta.name || sheet.getName(), 'Merek', meta.brand || '-', 'Kapasitas', meta.capacity || '-'],
     ['Lokasi Fisik', meta.physicalLocation || '-', 'Koneksi', meta.connectionType || '-', 'Diperbarui', meta.updatedAt || today],
-    ['Foto Hardisk', meta.hasDrivePhoto ? 'Ada' : '-', 'Screenshot', meta.hasScreenshot ? 'Ada' : '-', 'Total Folder', meta.folderCount || 0]
+    ['Foto Hardisk', photoCell, 'Screenshot', shotCell, 'Total Folder', meta.folderCount || 0]
   ];
   sheet.getRange(1, 2, 1, 1).setNumberFormat('@');
   sheet.getRange(2, 6, 1, 1).setNumberFormat('@');
@@ -841,7 +936,7 @@ function extractExportPayload(overrideSpreadsheetId) {
   };
 
   const disks = diskSheets.map(function (s) {
-    const meta = s.getRange(1, 1, 2, 6).getValues();
+    const meta = s.getRange(1, 1, 3, 6).getValues();
     const lastRow = s.getLastRow();
     const folders = [];
     if (lastRow >= 6) {
@@ -862,6 +957,8 @@ function extractExportPayload(overrideSpreadsheetId) {
         });
       });
     }
+    const rawPhoto = meta[2] ? cleanVal(meta[2][1]) : '';
+    const rawShot = meta[2] ? cleanVal(meta[2][3]) : '';
     return {
       name: formatDiskNameCell(meta[0] && meta[0][1], s.getName()),
       sheetName: s.getName(),
@@ -870,6 +967,8 @@ function extractExportPayload(overrideSpreadsheetId) {
       physicalLocation: cleanVal(meta[1] && meta[1][1]),
       connectionType: cleanVal(meta[1] && meta[1][3]) || 'USB 3.0',
       updatedAt: cleanVal(meta[1] && meta[1][5]),
+      drivePhotoUrl: isHttpUrl(rawPhoto) ? rawPhoto : '',
+      screenshotUrl: isHttpUrl(rawShot) ? rawShot : '',
       folders: folders
     };
   });
@@ -1056,6 +1155,46 @@ function doPost(e) {
       });
     }
 
+    // Mode 1b: Upload / hapus foto fisik atau screenshot hardisk (hanya update 1 sel URL, tanpa buat tab baru)
+    if (action === 'upload_disk_photo') {
+      const ssPhoto = getWorkbook(data.spreadsheetId);
+      const rawTargetTab = String(data.sheetName || '').trim();
+      const targetName = String(data.diskName || rawTargetTab).trim();
+      const targetSheetObj = findDiskSheet(ssPhoto, rawTargetTab, cleanSheetName(rawTargetTab || targetName), targetName);
+      if (!targetSheetObj) {
+        return jsonResponse({ ok: false, error: 'Tab sheet hardisk tidak ditemukan di Google Sheets. Sinkronkan hardisk terlebih dahulu.' });
+      }
+      const kind = String(data.kind || 'drive').toLowerCase() === 'screenshot' ? 'screenshot' : 'drive';
+      const targetCol = kind === 'screenshot' ? 4 : 2;
+      const labelCol = kind === 'screenshot' ? 3 : 1;
+      targetSheetObj.getRange(3, labelCol).setValue(kind === 'screenshot' ? 'Screenshot' : 'Foto Hardisk');
+
+      if (data.clear === true || !String(data.imageBase64 || '').trim()) {
+        targetSheetObj.getRange(3, targetCol).setValue('-');
+        targetSheetObj.getRange(2, 6).setNumberFormat('@').setValue(getTodayIso());
+        return jsonResponse({
+          ok: true,
+          sheetName: targetSheetObj.getName(),
+          kind: kind,
+          url: ''
+        });
+      }
+
+      const photoUrl = savePhotoToDrive(
+        data.imageBase64,
+        data.mimeType || 'image/jpeg',
+        targetSheetObj.getName() + '_' + kind
+      );
+      targetSheetObj.getRange(3, targetCol).setValue(photoUrl);
+      targetSheetObj.getRange(2, 6).setNumberFormat('@').setValue(getTodayIso());
+      return jsonResponse({
+        ok: true,
+        sheetName: targetSheetObj.getName(),
+        kind: kind,
+        url: photoUrl
+      });
+    }
+
     // Mode 2: Sinkronisasi penuh dari HardiskQuu Web & Android
     const ss = getWorkbook(data.spreadsheetId);
     const disks = Array.isArray(data.disks) ? data.disks : [];
@@ -1063,15 +1202,30 @@ function doPost(e) {
     disks.forEach(function (disk) {
       const rawTab = String(disk.sheetName || '').trim();
       const sheetName = cleanSheetName(disk.sheetName || disk.name);
-      let sheet = rawTab ? ss.getSheetByName(rawTab) : null;
-      if (!sheet) {
-        sheet = ss.getSheetByName(sheetName);
-      }
+      let sheet = findDiskSheet(ss, rawTab, sheetName, disk.name);
+      let existingPhotoUrl = '';
+      let existingShotUrl = '';
       if (!sheet) {
         sheet = ss.insertSheet(rawTab || sheetName);
       } else {
+        try {
+          const prevRow3 = sheet.getRange(3, 1, 1, 4).getValues()[0] || [];
+          const prevPhoto = String(prevRow3[1] || '').trim();
+          const prevShot = String(prevRow3[3] || '').trim();
+          if (isHttpUrl(prevPhoto)) existingPhotoUrl = prevPhoto;
+          if (isHttpUrl(prevShot)) existingShotUrl = prevShot;
+        } catch (err) {
+          // ignore
+        }
         sheet.clear();
       }
+
+      const resolvedPhotoUrl = isHttpUrl(disk.drivePhotoUrl)
+        ? String(disk.drivePhotoUrl).trim()
+        : (disk.clearDrivePhoto === true ? '' : existingPhotoUrl);
+      const resolvedShotUrl = isHttpUrl(disk.screenshotUrl)
+        ? String(disk.screenshotUrl).trim()
+        : (disk.clearScreenshot === true ? '' : existingShotUrl);
 
       const folders = Array.isArray(disk.folders) ? disk.folders : [];
       ensureDiskSheetHeader(sheet, {
@@ -1081,8 +1235,10 @@ function doPost(e) {
         physicalLocation: disk.physicalLocation || '',
         connectionType: disk.connectionType || '',
         updatedAt: disk.updatedAt || getTodayIso(),
-        hasDrivePhoto: Boolean(disk.hasDrivePhoto),
-        hasScreenshot: Boolean(disk.hasScreenshot),
+        drivePhotoUrl: resolvedPhotoUrl,
+        screenshotUrl: resolvedShotUrl,
+        hasDrivePhoto: Boolean(disk.hasDrivePhoto || resolvedPhotoUrl),
+        hasScreenshot: Boolean(disk.hasScreenshot || resolvedShotUrl),
         folderCount: folders.length
       });
 
