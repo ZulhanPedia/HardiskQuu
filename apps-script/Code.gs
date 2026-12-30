@@ -824,14 +824,14 @@ function extractExportPayload(overrideSpreadsheetId) {
   const formatDiskNameCell = function (v, fallbackSheetName) {
     if (v instanceof Date && !isNaN(v.getTime())) {
       const sheetClean = String(fallbackSheetName || '').replace(/^(?:HD|HDD|DISK)_+/i, '').replace(/_+/g, ' ').trim();
-      if (sheetClean && !/^d{4}-d{2}-d{2}$/.test(sheetClean)) {
+      if (sheetClean && !/^\d{4}-\d{2}-\d{2}$/.test(sheetClean)) {
         return sheetClean;
       }
       const months = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
       return months[v.getMonth()] + ' ' + v.getFullYear();
     }
     const s = cleanVal(v);
-    if (/^d{4}-d{2}-d{2}$/.test(s)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
       const parts = s.split('-');
       const months = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
       const m = Number(parts[1]) - 1;
@@ -1108,28 +1108,69 @@ function doPost(e) {
     const deletedNames = Array.isArray(data.deletedSheetNames) ? data.deletedSheetNames : [];
     const activeSet = {};
     disks.forEach(function (d) {
-      activeSet[String(d.sheetName || '').trim().toLowerCase()] = true;
-      activeSet[cleanSheetName(d.sheetName || d.name).toLowerCase()] = true;
+      const rTab = String(d.sheetName || '').trim();
+      const rName = String(d.name || '').trim();
+      if (rTab) {
+        activeSet[rTab.toLowerCase()] = true;
+        activeSet[cleanSheetName(rTab).toLowerCase()] = true;
+      }
+      if (rName) {
+        activeSet[rName.toLowerCase()] = true;
+        activeSet[cleanSheetName(rName).toLowerCase()] = true;
+      }
     });
 
+    const deletedSet = {};
     deletedNames.forEach(function (delName) {
       const rawDel = String(delName || '').trim();
       if (!rawDel || rawDel === INDEX_SHEET_NAME) return;
-      const cleanDel = cleanSheetName(rawDel);
-      if (activeSet[rawDel.toLowerCase()] || activeSet[cleanDel.toLowerCase()]) return;
-      const allSheets = ss.getSheets();
-      if (allSheets.length <= 1) return;
-      const target = ss.getSheetByName(rawDel) || ss.getSheetByName(cleanDel);
-      if (target && target.getName() !== INDEX_SHEET_NAME) {
-        ss.deleteSheet(target);
+      deletedSet[rawDel.toLowerCase()] = true;
+      deletedSet[cleanSheetName(rawDel).toLowerCase()] = true;
+      if (SHEET_PREFIX) {
+        const prefixed = joinSheetPrefix(SHEET_PREFIX, rawDel);
+        deletedSet[prefixed.toLowerCase()] = true;
+        deletedSet[cleanSheetName(prefixed).toLowerCase()] = true;
       }
     });
+
+    const deletedTabs = [];
+    if (Object.keys(deletedSet).length > 0) {
+      ss.getSheets().slice().forEach(function (sheetObj) {
+        const sName = sheetObj.getName();
+        if (sName === INDEX_SHEET_NAME) return;
+        const sLow = sName.trim().toLowerCase();
+        const sCleanLow = cleanSheetName(sName).toLowerCase();
+        if (activeSet[sLow] || activeSet[sCleanLow]) return;
+
+        let displayLow = '';
+        try {
+          displayLow = String(sheetObj.getRange(1, 2).getValue() || '').trim().toLowerCase();
+        } catch (err) {
+          displayLow = '';
+        }
+        const matches = Boolean(deletedSet[sLow] || deletedSet[sCleanLow] || (displayLow && deletedSet[displayLow] && !activeSet[displayLow]));
+        if (!matches) return;
+
+        if (ss.getSheets().length <= 1) {
+          sheetObj.clear();
+          deletedTabs.push(sName + ' (dikosongkan)');
+        } else {
+          ss.deleteSheet(sheetObj);
+          deletedTabs.push(sName);
+        }
+      });
+    }
 
     if (data.includeIndexSheet !== false) {
       rebuildIndexSheet(data.spreadsheetId);
     }
 
-    return jsonResponse({ ok: true, sheetsUpdated: disks.length, sheetsDeleted: deletedNames.length });
+    return jsonResponse({
+      ok: true,
+      sheetsUpdated: disks.length,
+      sheetsDeleted: deletedTabs.length,
+      deletedTabs: deletedTabs
+    });
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) });
   }

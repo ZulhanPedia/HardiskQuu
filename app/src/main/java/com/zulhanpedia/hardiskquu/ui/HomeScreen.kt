@@ -184,9 +184,15 @@ fun HomeScreen(
         // Popup snackbar dinonaktifkan; status sync & error tampil inline di halaman.
     }
 
-    var pendingDeletedSheets by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingDeletedSheets by remember { mutableStateOf(repository.loadPendingDeletedSheets()) }
     var lastAutoPullMs by remember { mutableStateOf(0L) }
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    fun updatePendingDeletes(next: List<String>) {
+        val clean = next.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        pendingDeletedSheets = clean
+        repository.savePendingDeletedSheets(clean)
+    }
 
     fun runSync(targetDisks: List<HardDisk>, targetSettings: AppSettings, isAuto: Boolean, extraDeleted: List<String> = emptyList()) {
         val webhook = targetSettings.webhookUrl.trim()
@@ -194,9 +200,9 @@ fun HomeScreen(
             if (!isAuto) notify("Isi URL Web App Google Apps Script terlebih dahulu.", true)
             return
         }
-        val toDelete = (pendingDeletedSheets + extraDeleted).filter { it.isNotBlank() }.distinct()
+        val toDelete = (pendingDeletedSheets + extraDeleted).map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (extraDeleted.isNotEmpty()) {
-            pendingDeletedSheets = toDelete
+            updatePendingDeletes(toDelete)
         }
         if (isSyncingSheets) {
             pendingSync = targetDisks to targetSettings
@@ -208,7 +214,7 @@ fun HomeScreen(
             val res = SheetsSyncService.syncAllDisks(targetDisks, targetSettings, authSession.token, toDelete)
             isSyncingSheets = false
             res.onSuccess {
-                pendingDeletedSheets = pendingDeletedSheets.filterNot { it in toDelete }
+                updatePendingDeletes(pendingDeletedSheets.filterNot { it in toDelete })
                 val stamp = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
                 lastSyncedAt = stamp
                 syncError = ""
@@ -304,7 +310,11 @@ fun HomeScreen(
 
     fun applyPulledDisks(pulled: List<HardDisk>) {
         if (pulled.isEmpty()) return
-        val merged = mergePulledKeepingLocalMedia(latestDisks, pulled)
+        val blocked = latestPendingDeleted.map { it.lowercase() }.toSet()
+        val filtered = if (blocked.isNotEmpty()) {
+            pulled.filterNot { it.sheetName.lowercase() in blocked || it.name.lowercase() in blocked }
+        } else pulled
+        val merged = mergePulledKeepingLocalMedia(latestDisks, filtered)
         persist(merged, autoSync = false)
         if (activeSheetId != "ALL" && merged.none { it.id == activeSheetId }) {
             activeSheetId = "ALL"
@@ -984,8 +994,13 @@ fun HomeScreen(
                 deleteLocalImageIfOwned(context, target.drivePhotoUri)
                 deleteLocalImageIfOwned(context, target.screenshotUri)
                 val next = disks.filterNot { it.id == target.id }
-                val deletedTab = target.sheetName.ifBlank { target.name }
-                persist(next, autoSync = true, deletedSheets = listOf(deletedTab))
+                val extraDeleted = listOf(target.sheetName, target.name)
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                updatePendingDeletes(pendingDeletedSheets + extraDeleted)
+                persist(next, autoSync = false)
+                runSync(next, settings, isAuto = false, extraDeleted = extraDeleted)
                 activeSheetId = "ALL"
                 currentFolderId = ""
                 confirmDeleteDisk = null

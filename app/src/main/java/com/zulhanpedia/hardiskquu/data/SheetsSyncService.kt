@@ -31,9 +31,21 @@ object SheetsSyncService {
                 .put("spreadsheetName", settings.spreadsheetName)
                 .put("spreadsheetId", cleanSheetId)
                 .put("includeIndexSheet", settings.includeIndexSheet)
+            val cleanPrefix = settings.sheetNamePrefix.trim().trimEnd('_')
             if (deletedSheetNames.isNotEmpty()) {
                 val delArr = JSONArray()
-                deletedSheetNames.filter { it.isNotBlank() }.distinct().forEach { delArr.put(it) }
+                val expandedDeletes = linkedSetOf<String>()
+                deletedSheetNames.forEach { rawDel ->
+                    val trimmed = rawDel.trim()
+                    if (trimmed.isNotBlank()) {
+                        expandedDeletes.add(trimmed)
+                        val base = trimmed.trimStart('_')
+                        if (cleanPrefix.isNotBlank() && !base.startsWith("${cleanPrefix}_")) {
+                            expandedDeletes.add("${cleanPrefix}_$base")
+                        }
+                    }
+                }
+                expandedDeletes.forEach { delArr.put(it) }
                 payload.put("deletedSheetNames", delArr)
             }
             if (sessionToken.isNotBlank()) {
@@ -57,7 +69,6 @@ object SheetsSyncService {
                             .put("parentPath", parentPath)
                     )
                 }
-                val cleanPrefix = settings.sheetNamePrefix.trim().trimEnd('_')
                 val cleanBase = d.sheetName.trim().trimStart('_')
                 val fullSheetName = if (cleanPrefix.isNotBlank()) "${cleanPrefix}_$cleanBase" else cleanBase
                 disksArr.put(

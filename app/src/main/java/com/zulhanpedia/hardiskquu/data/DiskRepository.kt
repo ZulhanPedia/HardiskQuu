@@ -78,6 +78,20 @@ class DiskRepository(private val context: Context) {
         prefs.edit().putString("lastSyncedAt", value).apply()
     }
 
+    fun loadPendingDeletedSheets(): List<String> {
+        val raw = prefs.getString("pendingDeletedSheets", "[]") ?: "[]"
+        return runCatching {
+            val arr = JSONArray(raw)
+            List(arr.length()) { i -> arr.optString(i).trim() }.filter { it.isNotBlank() }
+        }.getOrDefault(emptyList())
+    }
+
+    fun savePendingDeletedSheets(list: List<String>) {
+        val arr = JSONArray()
+        list.map { it.trim() }.filter { it.isNotBlank() }.distinct().forEach { arr.put(it) }
+        prefs.edit().putString("pendingDeletedSheets", arr.toString()).apply()
+    }
+
     fun exportDisksJson(): String {
         return if (dataFile.exists()) dataFile.readText() else "[]"
     }
