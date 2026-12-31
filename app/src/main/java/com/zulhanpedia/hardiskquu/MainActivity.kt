@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import com.zulhanpedia.hardiskquu.data.DiskRepository
+import com.zulhanpedia.hardiskquu.ui.AppThemeState
 import com.zulhanpedia.hardiskquu.ui.HomeScreen
 import com.zulhanpedia.hardiskquu.ui.theme.HardiskQuuTheme
 
@@ -23,8 +24,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handleLaunchIntent(intent)
         val repository = DiskRepository(applicationContext)
+        AppThemeState.isDark = repository.loadDarkMode()
         setContent {
-            HardiskQuuTheme {
+            HardiskQuuTheme(darkTheme = AppThemeState.isDark) {
                 HomeScreen(
                     repository = repository,
                     initialTab = launchTab.value,

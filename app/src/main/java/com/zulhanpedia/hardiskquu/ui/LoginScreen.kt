@@ -119,7 +119,7 @@ fun LoginScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White)
+                    .background(CardBg)
                     .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
                     .padding(20.dp)
             ) {
@@ -145,7 +145,7 @@ fun LoginScreen(
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color.White,
+                            focusedContainerColor = CardBg,
                             unfocusedContainerColor = SurfaceSoft,
                             focusedBorderColor = Emerald600,
                             unfocusedBorderColor = BorderColor
@@ -165,7 +165,7 @@ fun LoginScreen(
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White,
+                        focusedContainerColor = CardBg,
                         unfocusedContainerColor = SurfaceSoft,
                         focusedBorderColor = Emerald600,
                         unfocusedBorderColor = BorderColor
@@ -193,7 +193,7 @@ fun LoginScreen(
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White,
+                        focusedContainerColor = CardBg,
                         unfocusedContainerColor = SurfaceSoft,
                         focusedBorderColor = Emerald600,
                         unfocusedBorderColor = BorderColor
@@ -223,7 +223,7 @@ fun LoginScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFFEF2F2))
+                            .background(DangerSoft)
                             .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(8.dp))
                             .padding(10.dp)
                     ) {

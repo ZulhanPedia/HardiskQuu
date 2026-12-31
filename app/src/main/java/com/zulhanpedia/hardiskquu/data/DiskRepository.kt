@@ -84,6 +84,12 @@ class DiskRepository(private val context: Context) {
         prefs.edit().putString("folderViewMode", mode).apply()
     }
 
+    fun loadDarkMode(): Boolean = prefs.getBoolean("darkMode", false)
+
+    fun saveDarkMode(enabled: Boolean) {
+        prefs.edit().putBoolean("darkMode", enabled).apply()
+    }
+
     fun loadRecentSearches(): List<String> {
         val raw = prefs.getString("recentSearches", "[]") ?: "[]"
         return runCatching {

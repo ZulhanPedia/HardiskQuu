@@ -338,6 +338,36 @@ internal object AppIcons {
         }
     }
 
+    val Sun: ImageVector by lazy {
+        strokeIcon("Sun") {
+            moveTo(16f, 12f)
+            curveTo(16f, 14.21f, 14.21f, 16f, 12f, 16f)
+            curveTo(9.79f, 16f, 8f, 14.21f, 8f, 12f)
+            curveTo(8f, 9.79f, 9.79f, 8f, 12f, 8f)
+            curveTo(14.21f, 8f, 16f, 9.79f, 16f, 12f)
+            moveTo(12f, 2f); lineTo(12f, 4f)
+            moveTo(12f, 20f); lineTo(12f, 22f)
+            moveTo(4.93f, 4.93f); lineTo(6.34f, 6.34f)
+            moveTo(17.66f, 17.66f); lineTo(19.07f, 19.07f)
+            moveTo(2f, 12f); lineTo(4f, 12f)
+            moveTo(20f, 12f); lineTo(22f, 12f)
+            moveTo(6.34f, 17.66f); lineTo(4.93f, 19.07f)
+            moveTo(19.07f, 4.93f); lineTo(17.66f, 6.34f)
+        }
+    }
+
+    val Moon: ImageVector by lazy {
+        strokeIcon("Moon") {
+            moveTo(20.5f, 14.5f)
+            curveTo(19.2f, 15.1f, 17.75f, 15.4f, 16.2f, 15.2f)
+            curveTo(12.3f, 14.7f, 9.3f, 11.7f, 8.8f, 7.8f)
+            curveTo(8.6f, 6.25f, 8.9f, 4.8f, 9.5f, 3.5f)
+            curveTo(5.9f, 4.6f, 3.4f, 8f, 3.5f, 12f)
+            curveTo(3.6f, 16.9f, 7.6f, 20.8f, 12.5f, 20.9f)
+            curveTo(16.5f, 21f, 19.9f, 18.5f, 20.5f, 14.5f); close()
+        }
+    }
+
     val Code: ImageVector by lazy {
         strokeIcon("Code") {
             moveTo(16f, 18f); lineTo(22f, 12f); lineTo(16f, 6f)
@@ -744,13 +774,13 @@ internal fun LocalUriImage(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = modifier.fillMaxSize().background(Color(0xFFF1F5F9))
+            modifier = modifier.fillMaxSize().background(SurfaceMuted)
         ) {
             Icon(AppIcons.Image, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(18.dp))
             Spacer(Modifier.height(2.dp))
             Text("Unggah ulang", fontSize = 9.sp, color = Color(0xFF64748B))
         }
     } else {
-        Box(modifier = modifier.fillMaxSize().background(Color(0xFFF1F5F9)))
+        Box(modifier = modifier.fillMaxSize().background(SurfaceMuted))
     }
 }

@@ -1,6 +1,7 @@
 package com.zulhanpedia.hardiskquu.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -65,24 +68,39 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-internal val CanvasBg = Color(0xFFF4F7F9)
-internal val SurfaceSoft = Color(0xFFF8FAFC)
-internal val Slate900 = Color(0xFF0F172A)
-internal val Slate700 = Color(0xFF334155)
-internal val Slate500 = Color(0xFF64748B)
-internal val Slate400 = Color(0xFF94A3B8)
-internal val BorderColor = Color(0xFFE3EAF0)
-internal val RowAlt = Color(0xFFF8FAFC)
+internal object AppThemeState {
+    var isDark by mutableStateOf(false)
+}
+
+internal val CardBg: Color get() = if (AppThemeState.isDark) Color(0xFF111C2E) else Color.White
+internal val CanvasBg: Color get() = if (AppThemeState.isDark) Color(0xFF0B1220) else Color(0xFFF4F7F9)
+internal val SurfaceSoft: Color get() = if (AppThemeState.isDark) Color(0xFF162235) else Color(0xFFF8FAFC)
+internal val SurfaceMuted: Color get() = if (AppThemeState.isDark) Color(0xFF1E2D45) else Color(0xFFF1F5F9)
+internal val TrackMuted: Color get() = if (AppThemeState.isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+internal val Slate900: Color get() = if (AppThemeState.isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+internal val Slate700: Color get() = if (AppThemeState.isDark) Color(0xFFCBD5E1) else Color(0xFF334155)
+internal val Slate500: Color get() = if (AppThemeState.isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+internal val Slate400: Color get() = if (AppThemeState.isDark) Color(0xFF64748B) else Color(0xFF94A3B8)
+internal val DarkPillBg: Color = Color(0xFF0F172A)
+internal val BorderColor: Color get() = if (AppThemeState.isDark) Color(0xFF26354D) else Color(0xFFE3EAF0)
+internal val RowAlt: Color get() = if (AppThemeState.isDark) Color(0xFF162235) else Color(0xFFF8FAFC)
 internal val Emerald600 = Color(0xFF0D9488)
-internal val Emerald700 = Color(0xFF0F766E)
-internal val MintSoft = Color(0xFFE6F7F4)
-internal val MintPill = Color(0xFFCCFBF1)
-internal val MintBorder = Color(0xFFA7F3D0)
-internal val SkySoft = Color(0xFFE0F2FE)
-internal val Sky600 = Color(0xFF0284C7)
-internal val LavenderSoft = Color(0xFFEDE9FE)
-internal val LavenderBorder = Color(0xFFC4B5FD)
-internal val Lavender700 = Color(0xFF6D28D9)
+internal val Emerald700: Color get() = if (AppThemeState.isDark) Color(0xFF5EEAD4) else Color(0xFF0F766E)
+internal val MintSoft: Color get() = if (AppThemeState.isDark) Color(0xFF132D30) else Color(0xFFE6F7F4)
+internal val MintPill: Color get() = if (AppThemeState.isDark) Color(0xFF134E4A) else Color(0xFFCCFBF1)
+internal val MintBorder: Color get() = if (AppThemeState.isDark) Color(0xFF1F6E6A) else Color(0xFFA7F3D0)
+internal val MintCardBg: Color get() = if (AppThemeState.isDark) Color(0xFF12282B) else Color(0xFFF2FBF9)
+internal val SkySoft: Color get() = if (AppThemeState.isDark) Color(0xFF122B3F) else Color(0xFFE0F2FE)
+internal val Sky600: Color get() = if (AppThemeState.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+internal val LavenderSoft: Color get() = if (AppThemeState.isDark) Color(0xFF261E40) else Color(0xFFEDE9FE)
+internal val LavenderBorder: Color get() = if (AppThemeState.isDark) Color(0xFF5B4B8A) else Color(0xFFC4B5FD)
+internal val Lavender700: Color get() = if (AppThemeState.isDark) Color(0xFFC4B5FD) else Color(0xFF6D28D9)
+internal val AmberSoft: Color get() = if (AppThemeState.isDark) Color(0xFF2F2411) else Color(0xFFFFFBEB)
+internal val AmberPill: Color get() = if (AppThemeState.isDark) Color(0xFF452E0D) else Color(0xFFFEF3C7)
+internal val DangerSoft: Color get() = if (AppThemeState.isDark) Color(0xFF3A181D) else Color(0xFFFEF2F2)
+internal val SuccessSoft: Color get() = if (AppThemeState.isDark) Color(0xFF112E25) else Color(0xFFECFDF5)
+internal val SummaryGradEnd: Color get() = if (AppThemeState.isDark) Color(0xFF132A33) else Color(0xFFEDF7F6)
+internal val SummaryGradBorder: Color get() = if (AppThemeState.isDark) Color(0xFF224249) else Color(0xFFD5E9E6)
 
 private enum class AppTab(val label: String) {
     CATALOG("Katalog"),
@@ -278,6 +296,16 @@ fun HomeScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val isDark = AppThemeState.isDark
+    SideEffect {
+        val activity = view.context as? Activity
+        if (activity != null) {
+            val controller = WindowCompat.getInsetsController(activity.window, view)
+            controller.isAppearanceLightStatusBars = !isDark
+            controller.isAppearanceLightNavigationBars = !isDark
+        }
+    }
 
     var currentTab by remember { mutableStateOf(AppTab.CATALOG) }
     var disks by remember { mutableStateOf(repository.loadDisks()) }
@@ -752,7 +780,7 @@ fun HomeScreen(
     Scaffold(
         containerColor = CanvasBg,
         topBar = {
-            Surface(color = Color.White, modifier = Modifier.fillMaxWidth()) {
+            Surface(color = CardBg, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.statusBarsPadding()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -775,29 +803,18 @@ fun HomeScreen(
                         ) {
                             IconButton(
                                 onClick = {
-                                    focusManager.clearFocus()
-                                    currentTab = AppTab.SPREADSHEET
+                                    val next = !AppThemeState.isDark
+                                    AppThemeState.isDark = next
+                                    repository.saveDarkMode(next)
                                 },
                                 modifier = Modifier.size(40.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        AppIcons.Bell,
-                                        contentDescription = "Status sinkron",
-                                        tint = if (syncError.isNotBlank()) Color(0xFFDC2626) else Slate500,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                    if (syncError.isNotBlank()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .offset(x = 2.dp, y = (-2).dp)
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFFDC2626))
-                                        )
-                                    }
-                                }
+                                Icon(
+                                    if (AppThemeState.isDark) AppIcons.Sun else AppIcons.Moon,
+                                    contentDescription = if (AppThemeState.isDark) "Ganti ke mode terang" else "Ganti ke mode gelap",
+                                    tint = if (AppThemeState.isDark) Color(0xFFFBBF24) else Slate500,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                             IconButton(
                                 onClick = {
@@ -834,7 +851,7 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Surface(
-                    color = Color.White,
+                    color = CardBg,
                     shadowElevation = 8.dp,
                     modifier = Modifier.fillMaxWidth().padding(top = if (currentTab == AppTab.CATALOG) 14.dp else 0.dp)
                 ) {
@@ -1485,7 +1502,7 @@ fun HomeScreen(
         val targetDisk = activeDisk
         AlertDialog(
             onDismissRequest = { showPhotoSourceDialog = false },
-            containerColor = Color.White,
+            containerColor = CardBg,
             title = {
                 Text("Foto Hardisk", fontWeight = FontWeight.Bold, color = Slate900)
             },
@@ -1690,7 +1707,7 @@ private fun CatalogTab(
                     }),
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White,
+                        focusedContainerColor = CardBg,
                         unfocusedContainerColor = Color(0xFFFBFCFE),
                         focusedBorderColor = Emerald600,
                         unfocusedBorderColor = BorderColor
@@ -1702,7 +1719,7 @@ private fun CatalogTab(
                     modifier = Modifier
                         .size(50.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (showScopeFilters) MintSoft else Color.White)
+                        .background(if (showScopeFilters) MintSoft else CardBg)
                         .border(1.dp, if (showScopeFilters) Emerald600 else BorderColor, RoundedCornerShape(14.dp))
                         .clickable { showScopeFilters = !showScopeFilters }
                 ) {
@@ -1758,7 +1775,7 @@ private fun CatalogTab(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(if (active) MintSoft else Color.White)
+                                .background(if (active) MintSoft else CardBg)
                                 .border(1.dp, if (active) Emerald600 else BorderColor, RoundedCornerShape(20.dp))
                                 .clickable { searchScope = scope }
                                 .padding(horizontal = 14.dp, vertical = 7.dp)
@@ -1787,7 +1804,7 @@ private fun CatalogTab(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White)
+                                .background(CardBg)
                                 .border(1.dp, BorderColor, RoundedCornerShape(16.dp))
                                 .clickable { onSearchChange(term) }
                                 .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
@@ -1849,7 +1866,7 @@ private fun CatalogTab(
                     .weight(1f)
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White)
+                    .background(CardBg)
                     .border(1.dp, BorderColor, RoundedCornerShape(18.dp))
             ) {
                 Row(
@@ -1924,7 +1941,7 @@ private fun CatalogTab(
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = Color(0xFF92400E),
-                                                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFFEF3C7)).padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(AmberPill).padding(horizontal = 5.dp, vertical = 1.dp)
                                                 )
                                             }
                                         }
@@ -1974,7 +1991,7 @@ private fun CatalogTab(
                                                         fontSize = 10.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = Color(0xFF92400E),
-                                                        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFFEF3C7)).padding(horizontal = 5.dp, vertical = 1.dp)
+                                                        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(AmberPill).padding(horizontal = 5.dp, vertical = 1.dp)
                                                     )
                                                 }
                                             }
@@ -2042,7 +2059,7 @@ private fun CatalogTab(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFFFFBEB))
+                        .background(AmberSoft)
                         .border(1.dp, Color(0xFFFCD34D), RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
@@ -2178,10 +2195,10 @@ private fun SummarySheetList(
                     .clip(RoundedCornerShape(20.dp))
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color(0xFFFFFFFF), Color(0xFFEDF7F6))
+                            colors = listOf(CardBg, SummaryGradEnd)
                         )
                     )
-                    .border(1.dp, Color(0xFFD5E9E6), RoundedCornerShape(20.dp))
+                    .border(1.dp, SummaryGradBorder, RoundedCornerShape(20.dp))
                     .padding(18.dp)
             ) {
                 Row(
@@ -2288,7 +2305,7 @@ private fun SummarySheetList(
                     .fillMaxWidth()
                     .shadow(elevation = 2.dp, shape = RoundedCornerShape(18.dp), ambientColor = Color(0x0D0F172A), spotColor = Color(0x0D0F172A))
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White)
+                    .background(CardBg)
                     .border(1.dp, BorderColor, RoundedCornerShape(18.dp))
             ) {
                 if (disks.isEmpty()) {
@@ -2312,7 +2329,7 @@ private fun SummarySheetList(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFF6F9FB))
+                            .background(SurfaceSoft)
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
                         Text("Hardisk", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Slate500, modifier = Modifier.weight(1f))
@@ -2326,7 +2343,7 @@ private fun SummarySheetList(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color.White)
+                                .background(CardBg)
                                 .clickable { onSelectSheet(d.id) }
                                 .padding(horizontal = 16.dp, vertical = 13.dp)
                         ) {
@@ -2372,7 +2389,7 @@ private fun SummarySheetList(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(Color(0xFFF1F5F9))
+                                        .background(SurfaceMuted)
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Text(
@@ -2420,7 +2437,7 @@ private fun SummarySheetList(
                             "Terakhir sync Google Sheets: $lastSyncedAt",
                             fontSize = 11.sp,
                             color = Slate500,
-                            modifier = Modifier.fillMaxWidth().background(Color(0xFFF6F9FB)).padding(horizontal = 16.dp, vertical = 9.dp)
+                            modifier = Modifier.fillMaxWidth().background(SurfaceSoft).padding(horizontal = 16.dp, vertical = 9.dp)
                         )
                     }
                 }
@@ -2773,7 +2790,7 @@ private fun ActiveDiskSheetBody(
             Spacer(Modifier.height(6.dp))
 
             if (currentFolderId.isBlank()) {
-                Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).border(1.dp, BorderColor, RoundedCornerShape(18.dp)).padding(16.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CardBg).border(1.dp, BorderColor, RoundedCornerShape(18.dp)).padding(16.dp)) {
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(activeDisk.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Slate900)
@@ -2808,7 +2825,7 @@ private fun ActiveDiskSheetBody(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFFFFBEB))
+                            .background(AmberSoft)
                             .border(1.dp, Color(0xFFFCD34D), RoundedCornerShape(12.dp))
                             .clickable { onRescanDisk() }
                             .padding(horizontal = 12.dp, vertical = 9.dp)
@@ -2838,7 +2855,7 @@ private fun ActiveDiskSheetBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                    .background(Color(0xFFF8FAFC))
+                    .background(SurfaceSoft)
                     .border(1.dp, BorderColor, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -2874,7 +2891,7 @@ private fun ActiveDiskSheetBody(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(9.dp))
-                            .background(Color(0xFFE2E8F0).copy(alpha = 0.7f))
+                            .background(TrackMuted.copy(alpha = 0.7f))
                             .padding(2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
@@ -2883,7 +2900,7 @@ private fun ActiveDiskSheetBody(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(7.dp))
-                                    .background(if (active) Color.White else Color.Transparent)
+                                    .background(if (active) CardBg else Color.Transparent)
                                     .clickable { onChangeFolderViewMode(mode.key) }
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
@@ -2924,8 +2941,8 @@ private fun ActiveDiskSheetBody(
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
+                        focusedContainerColor = CardBg,
+                        unfocusedContainerColor = CardBg,
                         focusedBorderColor = Emerald600,
                         unfocusedBorderColor = BorderColor
                     ),
@@ -2948,7 +2965,7 @@ private fun ActiveDiskSheetBody(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(if (active) MintSoft else Color.White)
+                                    .background(if (active) MintSoft else CardBg)
                                     .border(1.dp, if (active) Emerald600.copy(alpha = 0.5f) else BorderColor, RoundedCornerShape(6.dp))
                                     .clickable { sortMode = mode }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -2987,7 +3004,7 @@ private fun ActiveDiskSheetBody(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color.White)
+                        .background(CardBg)
                         .border(width = 0.5.dp, color = BorderColor)
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -3012,7 +3029,7 @@ private fun ActiveDiskSheetBody(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color.White)
+                            .background(CardBg)
                             .border(0.5.dp, BorderColor)
                             .padding(horizontal = 20.dp, vertical = 26.dp)
                     ) {
@@ -3053,9 +3070,9 @@ private fun ActiveDiskSheetBody(
                             .height(IntrinsicSize.Min)
                             .background(
                                 when {
-                                    isHighlighted -> Color(0xFFECFDF5)
+                                    isHighlighted -> SuccessSoft
                                     row.visualDepth > 0 -> Color(0xFFFCFDFE)
-                                    else -> Color.White
+                                    else -> CardBg
                                 }
                             )
                             .border(
@@ -3226,7 +3243,7 @@ private fun ActiveDiskSheetBody(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color.White)
+                            .background(CardBg)
                             .border(0.5.dp, BorderColor)
                             .padding(horizontal = 20.dp, vertical = 28.dp)
                     ) {
@@ -3248,7 +3265,7 @@ private fun ActiveDiskSheetBody(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color.White)
+                            .background(CardBg)
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -3264,7 +3281,7 @@ private fun ActiveDiskSheetBody(
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(
                                         when {
-                                            isHighlighted -> Color(0xFFECFDF5)
+                                            isHighlighted -> SuccessSoft
                                             isSelected -> SkySoft.copy(alpha = 0.7f)
                                             else -> Color.Transparent
                                         }
@@ -3331,7 +3348,7 @@ private fun ActiveDiskSheetBody(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFF0F9FF))
+                        .background(SkySoft)
                         .border(0.5.dp, Color(0xFFBAE6FD))
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
@@ -3377,7 +3394,7 @@ private fun ActiveDiskSheetBody(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.White)
+                    .background(CardBg)
                     .border(0.5.dp, BorderColor)
                     .padding(horizontal = 14.dp, vertical = 7.dp)
             ) {
@@ -3427,8 +3444,8 @@ private fun ActiveDiskSheetBody(
                         onAddFolder()
                     }),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
+                        focusedContainerColor = CardBg,
+                        unfocusedContainerColor = CardBg,
                         focusedBorderColor = Emerald600,
                         unfocusedBorderColor = BorderColor
                     ),
@@ -3456,8 +3473,8 @@ private fun ActiveDiskSheetBody(
                         onAddFolder()
                     }),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
+                        focusedContainerColor = CardBg,
+                        unfocusedContainerColor = CardBg,
                         focusedBorderColor = Emerald600,
                         unfocusedBorderColor = BorderColor
                     ),

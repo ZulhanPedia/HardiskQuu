@@ -46,7 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
 private fun softFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = Color.White,
+    focusedContainerColor = CardBg,
     unfocusedContainerColor = SurfaceSoft,
     focusedBorderColor = Emerald600,
     unfocusedBorderColor = BorderColor,
@@ -261,7 +261,7 @@ internal fun ScanTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFFE2E8F0).copy(alpha = 0.7f))
+                .background(TrackMuted.copy(alpha = 0.7f))
                 .padding(4.dp)
         ) {
             Box(
@@ -269,7 +269,7 @@ internal fun ScanTab(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (scanMode == "direct") Color.White else Color.Transparent)
+                    .background(if (scanMode == "direct") CardBg else Color.Transparent)
                     .clickable { scanMode = "direct" }
                     .padding(vertical = 9.dp)
             ) {
@@ -285,7 +285,7 @@ internal fun ScanTab(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (scanMode == "ai") Color.White else Color.Transparent)
+                    .background(if (scanMode == "ai") CardBg else Color.Transparent)
                     .clickable { scanMode = "ai" }
                     .padding(vertical = 9.dp)
             ) {
@@ -305,7 +305,7 @@ internal fun ScanTab(
                     .fillMaxWidth()
                     .shadow(elevation = 3.dp, shape = RoundedCornerShape(20.dp), ambientColor = Color(0x0F0F172A), spotColor = Color(0x0F0F172A))
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White)
+                    .background(CardBg)
                     .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
                     .padding(16.dp)
             ) {
@@ -428,7 +428,7 @@ internal fun ScanTab(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
-                            .background(Color.White)
+                            .background(CardBg)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -471,7 +471,7 @@ internal fun ScanTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFFEF2F2))
+                            .background(DangerSoft)
                             .padding(10.dp)
                     )
                 }
@@ -511,7 +511,7 @@ internal fun ScanTab(
                         .fillMaxWidth()
                         .shadow(elevation = 3.dp, shape = RoundedCornerShape(20.dp), ambientColor = Color(0x0F0F172A), spotColor = Color(0x0F0F172A))
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color.White)
+                        .background(CardBg)
                         .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
                         .padding(16.dp)
                 ) {
@@ -539,7 +539,7 @@ internal fun ScanTab(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFFFFBEB))
+                                .background(AmberSoft)
                                 .border(1.dp, Color(0xFFFCD34D), RoundedCornerShape(12.dp))
                                 .padding(12.dp)
                         ) {
@@ -569,7 +569,7 @@ internal fun ScanTab(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFFEF2F2))
+                                .background(DangerSoft)
                                 .border(1.dp, Color(0xFFFCA5A5), RoundedCornerShape(12.dp))
                                 .padding(12.dp)
                         ) {
@@ -609,7 +609,7 @@ internal fun ScanTab(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(if (directSaveMode == "rescan") Emerald600 else Color.White)
+                                        .background(if (directSaveMode == "rescan") Emerald600 else CardBg)
                                         .border(1.dp, if (directSaveMode == "rescan") Emerald600 else BorderColor, RoundedCornerShape(8.dp))
                                         .clickable { directSaveMode = "rescan" }
                                         .padding(vertical = 7.dp)
@@ -626,7 +626,7 @@ internal fun ScanTab(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(if (directSaveMode == "append") Slate900 else Color.White)
+                                        .background(if (directSaveMode == "append") DarkPillBg else CardBg)
                                         .border(1.dp, if (directSaveMode == "append") Slate900 else BorderColor, RoundedCornerShape(8.dp))
                                         .clickable { directSaveMode = "append" }
                                         .padding(vertical = 7.dp)
@@ -661,7 +661,7 @@ internal fun ScanTab(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFFFFFBEB))
+                                        .background(AmberSoft)
                                         .padding(8.dp)
                                 )
                             }
@@ -789,7 +789,7 @@ internal fun ScanTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFFEF3C7))
+                    .background(AmberPill)
                     .border(1.dp, Color(0xFFFCD34D), RoundedCornerShape(14.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
@@ -805,7 +805,7 @@ internal fun ScanTab(
                 .fillMaxWidth()
                 .shadow(elevation = 3.dp, shape = RoundedCornerShape(20.dp), ambientColor = Color(0x0F0F172A), spotColor = Color(0x0F0F172A))
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White)
+                .background(CardBg)
                 .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
                 .padding(16.dp)
         ) {
@@ -820,7 +820,7 @@ internal fun ScanTab(
                                 .padding(top = 28.dp, end = 6.dp)
                                 .size(24.dp)
                                 .clip(CircleShape)
-                                .background(Slate900.copy(alpha = 0.85f))
+                                .background(DarkPillBg.copy(alpha = 0.85f))
                                 .clickable { shotUri = null }
                         ) {
                             Icon(AppIcons.Close, contentDescription = "Hapus screenshot", tint = Color.White, modifier = Modifier.size(14.dp))
@@ -837,7 +837,7 @@ internal fun ScanTab(
                                 .padding(top = 28.dp, end = 6.dp)
                                 .size(24.dp)
                                 .clip(CircleShape)
-                                .background(Slate900.copy(alpha = 0.85f))
+                                .background(DarkPillBg.copy(alpha = 0.85f))
                                 .clickable { driveUri = null }
                         ) {
                             Icon(AppIcons.Close, contentDescription = "Hapus foto", tint = Color.White, modifier = Modifier.size(14.dp))
@@ -849,7 +849,7 @@ internal fun ScanTab(
             if (showDrivePhotoSource) {
                 AlertDialog(
                     onDismissRequest = { showDrivePhotoSource = false },
-                    containerColor = Color.White,
+                    containerColor = CardBg,
                     title = {
                         Text("Foto Hardisk", fontWeight = FontWeight.Bold, color = Slate900)
                     },
@@ -904,7 +904,7 @@ internal fun ScanTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (sheetPickerOpen) MintSoft else Color.White)
+                    .background(if (sheetPickerOpen) MintSoft else CardBg)
                     .border(1.dp, if (sheetPickerOpen) Emerald600 else Color(0xFFDCE4EC), RoundedCornerShape(14.dp))
                     .clickable {
                         sheetPickerOpen = !sheetPickerOpen
@@ -964,7 +964,7 @@ internal fun ScanTab(
                         .fillMaxWidth()
                         .padding(top = 6.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White)
+                        .background(CardBg)
                         .border(1.dp, BorderColor, RoundedCornerShape(14.dp))
                         .heightIn(max = 220.dp)
                         .verticalScroll(rememberScrollState())
@@ -975,7 +975,7 @@ internal fun ScanTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(if (isNewSelected) MintSoft else Color.White)
+                            .background(if (isNewSelected) MintSoft else CardBg)
                             .clickable {
                                 targetId = "NEW"
                                 targetParentFolderId = ""
@@ -997,7 +997,7 @@ internal fun ScanTab(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(if (active) MintSoft else Color.White)
+                                .background(if (active) MintSoft else CardBg)
                                 .clickable {
                                     targetId = d.id
                                     targetParentFolderId = ""
@@ -1039,7 +1039,7 @@ internal fun ScanTab(
                             newSheetName = ""
                         },
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Slate900),
+                        colors = ButtonDefaults.buttonColors(containerColor = DarkPillBg),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                         modifier = Modifier.height(52.dp)
                     ) {
@@ -1069,7 +1069,7 @@ internal fun ScanTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (folderPickerOpen) SkySoft.copy(alpha = 0.5f) else Color.White)
+                        .background(if (folderPickerOpen) SkySoft.copy(alpha = 0.5f) else CardBg)
                         .border(1.dp, if (folderPickerOpen) Sky600 else Color(0xFFDCE4EC), RoundedCornerShape(14.dp))
                         .clickable {
                             folderPickerOpen = !folderPickerOpen
@@ -1127,7 +1127,7 @@ internal fun ScanTab(
                             .fillMaxWidth()
                             .padding(top = 6.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White)
+                            .background(CardBg)
                             .border(1.dp, BorderColor, RoundedCornerShape(14.dp))
                     ) {
                         OutlinedTextField(
@@ -1160,7 +1160,7 @@ internal fun ScanTab(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(if (rootSelected) MintSoft else Color.White)
+                                    .background(if (rootSelected) MintSoft else CardBg)
                                     .clickable {
                                         targetParentFolderId = ""
                                         folderPickerOpen = false
@@ -1182,7 +1182,7 @@ internal fun ScanTab(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(if (active) MintSoft else Color.White)
+                                            .background(if (active) MintSoft else CardBg)
                                             .clickable {
                                                 targetParentFolderId = folder.id
                                                 folderPickerOpen = false
@@ -1251,7 +1251,7 @@ internal fun ScanTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFFEF2F2))
+                        .background(DangerSoft)
                         .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(12.dp))
                         .padding(12.dp)
                 )
@@ -1277,7 +1277,7 @@ internal fun ScanTab(
                     .fillMaxWidth()
                     .shadow(elevation = 3.dp, shape = RoundedCornerShape(20.dp), ambientColor = Color(0x0F0F172A), spotColor = Color(0x0F0F172A))
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White)
+                    .background(CardBg)
                     .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
             ) {
                 Row(
@@ -1350,7 +1350,7 @@ internal fun ScanTab(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(if (idx % 2 == 1) SurfaceSoft else Color.White)
+                            .background(if (idx % 2 == 1) SurfaceSoft else CardBg)
                             .clickable {
                                 selectedFolderIds = if (checked) selectedFolderIds - f.id else selectedFolderIds + f.id
                             }
@@ -1461,7 +1461,7 @@ internal fun SpreadsheetSettingsTab(
                 .fillMaxWidth()
                 .shadow(elevation = 3.dp, shape = RoundedCornerShape(20.dp), ambientColor = Color(0x0F0F172A), spotColor = Color(0x0F0F172A))
                 .clip(RoundedCornerShape(20.dp))
-                .background(if (authSession.isLoggedIn) Color(0xFFF2FBF9) else Color.White)
+                .background(if (authSession.isLoggedIn) MintCardBg else CardBg)
                 .border(1.dp, if (authSession.isLoggedIn) MintBorder else BorderColor, RoundedCornerShape(20.dp))
                 .padding(16.dp)
         ) {
@@ -1474,7 +1474,7 @@ internal fun SpreadsheetSettingsTab(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(if (authSession.isLoggedIn) Emerald600 else Color(0xFFF1F5F9)),
+                        .background(if (authSession.isLoggedIn) Emerald600 else SurfaceMuted),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -1551,9 +1551,9 @@ internal fun SpreadsheetSettingsTab(
                 .clip(RoundedCornerShape(16.dp))
                 .background(
                     when {
-                        syncError.isNotBlank() -> Color(0xFFFEF2F2)
+                        syncError.isNotBlank() -> DangerSoft
                         isSyncing || lastSyncedAt.isNotBlank() -> MintSoft
-                        else -> Color.White
+                        else -> CardBg
                     }
                 )
                 .border(
@@ -1621,7 +1621,7 @@ internal fun SpreadsheetSettingsTab(
                 .fillMaxWidth()
                 .shadow(elevation = 3.dp, shape = RoundedCornerShape(20.dp), ambientColor = Color(0x0F0F172A), spotColor = Color(0x0F0F172A))
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White)
+                .background(CardBg)
                 .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
                 .padding(16.dp)
         ) {
@@ -1650,7 +1650,7 @@ internal fun SpreadsheetSettingsTab(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFDCFCE7))
+                                    .background(SuccessSoft)
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Icon(AppIcons.Check, contentDescription = null, tint = Emerald700, modifier = Modifier.size(12.dp))
@@ -1682,7 +1682,7 @@ internal fun SpreadsheetSettingsTab(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
-                            .background(if (active) LavenderSoft else Color.White)
+                            .background(if (active) LavenderSoft else CardBg)
                             .border(1.dp, if (active) LavenderBorder else BorderColor, RoundedCornerShape(20.dp))
                             .clickable { geminiModel = id }
                             .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -1709,7 +1709,7 @@ internal fun SpreadsheetSettingsTab(
                 .fillMaxWidth()
                 .shadow(elevation = 3.dp, shape = RoundedCornerShape(20.dp), ambientColor = Color(0x0F0F172A), spotColor = Color(0x0F0F172A))
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White)
+                .background(CardBg)
                 .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
                 .padding(16.dp)
         ) {
@@ -1887,7 +1887,7 @@ internal fun SpreadsheetSettingsTab(
                 .fillMaxWidth()
                 .shadow(elevation = 2.dp, shape = RoundedCornerShape(20.dp), ambientColor = Color(0x0D0F172A), spotColor = Color(0x0D0F172A))
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White)
+                .background(CardBg)
                 .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
                 .padding(16.dp)
         ) {
@@ -1923,7 +1923,7 @@ internal fun SpreadsheetSettingsTab(
                 .fillMaxWidth()
                 .shadow(elevation = 2.dp, shape = RoundedCornerShape(20.dp), ambientColor = Color(0x0D0F172A), spotColor = Color(0x0D0F172A))
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White)
+                .background(CardBg)
                 .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
                 .padding(16.dp)
         ) {
@@ -1971,7 +1971,7 @@ internal fun SpreadsheetSettingsTab(
 
     if (showImportDialog) {
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = CardBg,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { showImportDialog = false },
             title = { Text("Impor Backup JSON", fontWeight = FontWeight.Bold, color = Slate900) },
@@ -2009,7 +2009,7 @@ internal fun SpreadsheetSettingsTab(
 
     if (showChangePassDialog) {
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = CardBg,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { if (!changingPass) showChangePassDialog = false },
             title = { Text("Ganti Kata Sandi", fontWeight = FontWeight.Bold, color = Slate900) },

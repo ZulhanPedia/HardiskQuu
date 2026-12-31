@@ -109,7 +109,7 @@ internal fun AddEditDiskDialog(
     var notes by remember { mutableStateOf(editing?.notes ?: "") }
 
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = CardBg,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = onDismiss,
         title = {
@@ -214,7 +214,7 @@ internal fun EditFolderDialog(
     }
 
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = CardBg,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = onDismiss,
         title = { Text("Edit / Pindah Folder", fontWeight = FontWeight.Bold, color = Slate900) },
@@ -249,7 +249,7 @@ internal fun EditFolderDialog(
                             selected = selected,
                             onClick = { category = cat },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFFECFDF5),
+                                selectedContainerColor = SuccessSoft,
                                 selectedLabelColor = Emerald700
                             ),
                             label = { Text(cat, fontSize = 11.sp) }
@@ -273,7 +273,7 @@ internal fun EditFolderDialog(
                         selected = selectedParentId.isBlank(),
                         onClick = { selectedParentId = "" },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFFECFDF5),
+                            selectedContainerColor = SuccessSoft,
                             selectedLabelColor = Emerald700
                         ),
                         label = { Text("Folder Utama (Root)", fontSize = 11.sp) }
@@ -284,7 +284,7 @@ internal fun EditFolderDialog(
                             selected = selectedParentId == target.id,
                             onClick = { selectedParentId = target.id },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFFECFDF5),
+                                selectedContainerColor = SuccessSoft,
                                 selectedLabelColor = Emerald700
                             ),
                             label = { Text(path, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -318,7 +318,7 @@ internal fun ConfirmDeleteDialog(
     onConfirm: () -> Unit
 ) {
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = CardBg,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = onDismiss,
         icon = {
@@ -356,7 +356,7 @@ internal fun ImagePreviewDialog(
                 .fillMaxWidth()
                 .padding(16.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White)
+                .background(CardBg)
                 .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
