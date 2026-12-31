@@ -29,16 +29,20 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zulhanpedia.hardiskquu.BuildConfig
 import com.zulhanpedia.hardiskquu.data.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
 private fun softFieldColors() = OutlinedTextFieldDefaults.colors(
@@ -56,17 +60,23 @@ internal fun ScanTab(
     settings: AppSettings,
     defaultTargetId: String,
     defaultParentFolderId: String,
+    initialSaveMode: String = "append",
+    lockedDiskId: String = "",
+    onClearScanPreset: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onNotify: (String, Boolean) -> Unit,
+    onSaveDirectScan: (String, List<DirectScanFolder>, String, String) -> Unit = { _, _, _, _ -> },
     onCreateDisk: (String) -> String,
     onSaveResult: (String, String, String, ScanResult, Uri?, Uri?) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var scanMode by remember { mutableStateOf("direct") }
     var shotUri by remember { mutableStateOf<Uri?>(null) }
     var driveUri by remember { mutableStateOf<Uri?>(null) }
     var targetId by remember { mutableStateOf(defaultTargetId) }
     var targetParentFolderId by remember { mutableStateOf(defaultParentFolderId) }
+    var directSaveMode by remember { mutableStateOf(if (lockedDiskId.isNotBlank()) initialSaveMode else "append") }
     var newSheetName by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf("") }
@@ -77,10 +87,31 @@ internal fun ScanTab(
     var folderPickerOpen by remember { mutableStateOf(false) }
     var folderPickerQuery by remember { mutableStateOf("") }
 
-    LaunchedEffect(defaultTargetId, defaultParentFolderId) {
-        if (scanResult == null) {
+    // Direct USB OTG Folder Scanner state
+    var directMaxDepth by remember { mutableStateOf(if (initialSaveMode == "rescan") 0 else 2) }
+    var directSkipSystem by remember { mutableStateOf(true) }
+    var directScanning by remember { mutableStateOf(false) }
+    var directProgressCount by remember { mutableStateOf(0) }
+    var directProgressPath by remember { mutableStateOf("") }
+    var directError by remember { mutableStateOf("") }
+    var directResult by remember { mutableStateOf<DirectScanResult?>(null) }
+    var directSelectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var directNewName by remember { mutableStateOf("") }
+    var directFilterQuery by remember { mutableStateOf("") }
+    var directShowRemoved by remember { mutableStateOf(false) }
+    var directCancelFlag by remember { mutableStateOf(AtomicBoolean(false)) }
+
+    LaunchedEffect(defaultTargetId, defaultParentFolderId, initialSaveMode, lockedDiskId) {
+        if (scanResult == null && directResult == null) {
             targetId = defaultTargetId
             targetParentFolderId = defaultParentFolderId
+            if (lockedDiskId.isNotBlank() && initialSaveMode == "rescan") {
+                scanMode = "direct"
+                directSaveMode = "rescan"
+                directMaxDepth = 0
+            } else {
+                directSaveMode = "append"
+            }
         }
     }
     LaunchedEffect(disks) {
@@ -137,6 +168,66 @@ internal fun ScanTab(
         }
     }
 
+    val pickTreeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri != null) {
+            runCatching {
+                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(treeUri, flags)
+            }
+            val cancelToken = AtomicBoolean(false)
+            directCancelFlag = cancelToken
+            directScanning = true
+            directError = ""
+            directProgressCount = 0
+            directProgressPath = "Membaca folder..."
+            directResult = null
+            directShowRemoved = false
+            directFilterQuery = ""
+            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+            scope.launch {
+                val scanned = runCatching {
+                    withContext(Dispatchers.IO) {
+                        DirectFolderScanner.scanTree(
+                            context = context,
+                            treeUri = treeUri,
+                            maxDepth = directMaxDepth,
+                            skipSystemFolders = directSkipSystem,
+                            cancelled = cancelToken,
+                            onProgress = { count, path ->
+                                mainHandler.post {
+                                    directProgressCount = count
+                                    directProgressPath = path
+                                }
+                            }
+                        )
+                    }
+                }
+                directScanning = false
+                scanned.onSuccess { res ->
+                    if (res.folders.isEmpty()) {
+                        directError = "Tidak ada subfolder terbaca. Coba pilih folder induk hardisk USB Anda."
+                    } else {
+                        directResult = res
+                        directSelectedIds = res.folders.map { it.id }.toSet()
+                        directNewName = res.rootName
+                        if (lockedDiskId.isBlank()) {
+                            val simTop = DirectFolderScanner.computeSimilarity(res.folders, disks).firstOrNull()
+                            if (simTop != null && simTop.matchedCount >= 3 && (simTop.overlapPercent >= 60 || simTop.jaccardPercent >= 50)) {
+                                targetId = simTop.disk.id
+                                directSaveMode = "rescan"
+                            } else {
+                                targetId = "NEW"
+                                directSaveMode = "append"
+                            }
+                        }
+                    }
+                }.onFailure { err ->
+                    directError = err.message ?: "Gagal membaca folder dari hardisk eksternal."
+                }
+            }
+        }
+    }
+
     val hasKey = settings.geminiApiKey.isNotBlank() || BuildConfig.GEMINI_API_KEY.isNotBlank()
 
     Column(
@@ -147,10 +238,550 @@ internal fun ScanTab(
             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Scan Foto & Screenshot AI", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Slate900, letterSpacing = (-0.3).sp)
-            Text("Unggah screenshot daftar folder dan foto hardisk, Gemini AI otomatis membaca nama foldernya.", fontSize = 13.sp, color = Slate500, lineHeight = 19.sp)
+            Text(
+                if (scanMode == "direct") "Scan Hardisk Langsung (USB)" else "Scan Foto & Screenshot AI",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = Slate900,
+                letterSpacing = (-0.3).sp
+            )
+            Text(
+                if (scanMode == "direct")
+                    "Pilih langsung hardisk eksternal USB OTG atau folder di HP Anda untuk membaca daftar folder & sinkron ulang."
+                else
+                    "Unggah screenshot daftar folder dan foto hardisk, Gemini AI otomatis membaca nama foldernya.",
+                fontSize = 13.sp,
+                color = Slate500,
+                lineHeight = 19.sp
+            )
         }
 
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFFE2E8F0).copy(alpha = 0.7f))
+                .padding(4.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (scanMode == "direct") Color.White else Color.Transparent)
+                    .clickable { scanMode = "direct" }
+                    .padding(vertical = 9.dp)
+            ) {
+                Text(
+                    "Scan Hardisk (USB)",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (scanMode == "direct") Emerald700 else Slate700
+                )
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (scanMode == "ai") Color.White else Color.Transparent)
+                    .clickable { scanMode = "ai" }
+                    .padding(vertical = 9.dp)
+            ) {
+                Text(
+                    "Scan Screenshot AI",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (scanMode == "ai") Emerald700 else Slate700
+                )
+            }
+        }
+
+        if (scanMode == "direct") {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(elevation = 3.dp, shape = RoundedCornerShape(20.dp), ambientColor = Color(0x0F0F172A), spotColor = Color(0x0F0F172A))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.White)
+                    .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
+                    .padding(16.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MintSoft.copy(alpha = 0.6f))
+                        .border(1.dp, MintBorder, RoundedCornerShape(16.dp))
+                        .padding(16.dp)
+                ) {
+                    if (directScanning) {
+                        CircularProgressIndicator(color = Emerald600, strokeWidth = 3.dp, modifier = Modifier.size(30.dp))
+                        Text("Membaca folder... ($directProgressCount ditemukan)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Slate900)
+                        if (directProgressPath.isNotBlank()) {
+                            Text(directProgressPath, fontSize = 11.sp, color = Slate500, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = { directCancelFlag.set(true) },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Hentikan Scan", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB91C1C))
+                        }
+                    } else {
+                        Icon(AppIcons.Storage, contentDescription = null, tint = Emerald700, modifier = Modifier.size(32.dp))
+                        Text(
+                            if (lockedDiskId.isNotBlank() && selectedDisk != null)
+                                "Scan Ulang: ${selectedDisk.name}"
+                            else
+                                "Hubungkan Hardisk Eksternal (USB OTG)",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Slate900
+                        )
+                        Text(
+                            "Hanya nama folder & subfolder yang dibaca langsung di HP — file foto/video tidak diunggah ke server.",
+                            fontSize = 11.5.sp,
+                            color = Slate500
+                        )
+                        Button(
+                            onClick = { pickTreeLauncher.launch(null) },
+                            colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) {
+                            Icon(AppIcons.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Pilih Hardisk / Folder USB", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                Text("Kedalaman Subfolder", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Slate900)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(1 to "Lv 1", 2 to "Lv 2", 3 to "Lv 3", 0 to "Semua").forEach { (depthVal, label) ->
+                        val active = directMaxDepth == depthVal
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (active) MintSoft else SurfaceSoft)
+                                .border(1.dp, if (active) Emerald600 else BorderColor, RoundedCornerShape(10.dp))
+                                .clickable { directMaxDepth = depthVal }
+                                .padding(vertical = 8.dp)
+                        ) {
+                            Text(
+                                label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) Emerald700 else Slate700
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clickable { directSkipSystem = !directSkipSystem }
+                ) {
+                    Checkbox(
+                        checked = directSkipSystem,
+                        onCheckedChange = { directSkipSystem = it },
+                        colors = CheckboxDefaults.colors(checkedColor = Emerald600)
+                    )
+                    Text("Abaikan folder sistem (.Trashes, Android, LOST.DIR, dll.)", fontSize = 12.sp, color = Slate700)
+                }
+
+                Text("Target Sheet Hardisk", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Slate900)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SurfaceSoft)
+                        .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
+                        .clickable { sheetPickerOpen = !sheetPickerOpen }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        if (targetId == "NEW" || selectedDisk == null)
+                            "+ Buat Sheet Baru Otomatis"
+                        else
+                            "${selectedDisk.name} (${selectedDisk.sheetName})",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Slate900,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(AppIcons.ChevronRight, contentDescription = null, tint = Slate400, modifier = Modifier.size(18.dp))
+                }
+                if (sheetPickerOpen) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    targetId = "NEW"
+                                    directSaveMode = "append"
+                                    sheetPickerOpen = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text("+ Buat Sheet Baru Otomatis", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Emerald700)
+                        }
+                        disks.forEach { d ->
+                            HorizontalDivider(color = BorderColor.copy(alpha = 0.6f))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        targetId = d.id
+                                        sheetPickerOpen = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(d.name, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = Slate900, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${d.folders.size} folder", fontSize = 11.sp, color = Slate500)
+                            }
+                        }
+                    }
+                }
+
+                if (directError.isNotBlank()) {
+                    Text(
+                        directError,
+                        fontSize = 12.sp,
+                        color = Color(0xFFB91C1C),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFFEF2F2))
+                            .padding(10.dp)
+                    )
+                }
+            }
+
+            val dRes = directResult
+            if (dRes != null) {
+                val chosenFolders = dRes.folders.filter { it.id in directSelectedIds }
+                val simMatches = remember(chosenFolders, disks) {
+                    DirectFolderScanner.computeSimilarity(chosenFolders, disks)
+                }
+                val bestSim = simMatches.firstOrNull()
+                val activeTargetDisk = if (targetId != "NEW") disks.find { it.id == targetId } else null
+                val targetSim = if (activeTargetDisk != null) simMatches.find { it.disk.id == activeTargetDisk.id } else null
+                val diff = remember(activeTargetDisk, chosenFolders) {
+                    if (activeTargetDisk != null) DirectFolderScanner.computeDiff(activeTargetDisk.folders, chosenFolders) else null
+                }
+                val wrongDisk = activeTargetDisk != null && bestSim != null &&
+                    bestSim.disk.id != activeTargetDisk.id &&
+                    bestSim.matchedCount >= 3 &&
+                    bestSim.overlapPercent >= 50 &&
+                    (targetSim?.overlapPercent ?: 0) < 25
+
+                val partialReasons = mutableListOf<String>()
+                if (directSaveMode == "rescan" && diff != null) {
+                    if (directMaxDepth != 0) partialReasons.add("kedalaman Lv $directMaxDepth (bukan Semua)")
+                    if (dRes.truncated) partialReasons.add("dibatasi 2.000 folder")
+                    if (dRes.aborted) partialReasons.add("dihentikan lebih awal")
+                    if (diff.existingCount >= 6 && diff.removedCount > diff.existingCount / 2) {
+                        partialReasons.add("${diff.removedCount} dari ${diff.existingCount} folder lama akan terhapus")
+                    }
+                }
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(elevation = 3.dp, shape = RoundedCornerShape(20.dp), ambientColor = Color(0x0F0F172A), spotColor = Color(0x0F0F172A))
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color.White)
+                        .border(1.dp, BorderColor, RoundedCornerShape(20.dp))
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Hasil Scan (${chosenFolders.size} / ${dRes.folders.size})", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Slate900)
+                            Text("Sumber: ${dRes.rootName} · ${dRes.elapsedMs} ms", fontSize = 11.5.sp, color = Slate500)
+                        }
+                        TextButton(onClick = {
+                            directResult = null
+                            directSelectedIds = emptySet()
+                            onClearScanPreset()
+                        }) {
+                            Text("Buang", fontSize = 12.sp, color = Color(0xFFB91C1C))
+                        }
+                    }
+
+                    if (targetId == "NEW" && bestSim != null && bestSim.matchedCount >= 2 && (bestSim.overlapPercent >= 35 || bestSim.jaccardPercent >= 30)) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFFFFBEB))
+                                .border(1.dp, Color(0xFFFCD34D), RoundedCornerShape(12.dp))
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                "Isi folder ${bestSim.overlapPercent}% cocok dengan '${bestSim.disk.name}' (${bestSim.matchedCount}/${bestSim.existingCount} sama).",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF92400E)
+                            )
+                            Button(
+                                onClick = {
+                                    targetId = bestSim.disk.id
+                                    directSaveMode = "rescan"
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Sinkronkan ke ${bestSim.disk.name}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    if (wrongDisk && bestSim != null && activeTargetDisk != null) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFFEF2F2))
+                                .border(1.dp, Color(0xFFFCA5A5), RoundedCornerShape(12.dp))
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                "Kemungkinan salah colok: hanya ${targetSim?.overlapPercent ?: 0}% cocok dengan '${activeTargetDisk.name}', malah ${bestSim.overlapPercent}% cocok dengan '${bestSim.disk.name}'.",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF991B1B)
+                            )
+                            Button(
+                                onClick = {
+                                    targetId = bestSim.disk.id
+                                    directSaveMode = "rescan"
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Pindah ke ${bestSim.disk.name}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    if (activeTargetDisk != null && diff != null) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(SurfaceSoft)
+                                .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
+                                .padding(12.dp)
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (directSaveMode == "rescan") Emerald600 else Color.White)
+                                        .border(1.dp, if (directSaveMode == "rescan") Emerald600 else BorderColor, RoundedCornerShape(8.dp))
+                                        .clickable { directSaveMode = "rescan" }
+                                        .padding(vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        "Sinkronkan Ulang",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (directSaveMode == "rescan") Color.White else Slate700
+                                    )
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (directSaveMode == "append") Slate900 else Color.White)
+                                        .border(1.dp, if (directSaveMode == "append") Slate900 else BorderColor, RoundedCornerShape(8.dp))
+                                        .clickable { directSaveMode = "append" }
+                                        .padding(vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        "Tambah Saja",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (directSaveMode == "append") Color.White else Slate700
+                                    )
+                                }
+                            }
+                            Text(
+                                if (directSaveMode == "rescan")
+                                    "+${diff.addedCount} baru · ${diff.keptCount} tetap · -${diff.removedCount} akan dihapus"
+                                else
+                                    "+${diff.addedCount} baru · ${diff.keptCount} duplikat dilewati",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Slate900
+                            )
+                            Text(
+                                "Target: '${activeTargetDisk.name}' — judul, catatan, dan foto hardisk tetap utuh.",
+                                fontSize = 11.sp,
+                                color = Slate500
+                            )
+                            if (partialReasons.isNotEmpty()) {
+                                Text(
+                                    "Perhatian: ${partialReasons.joinToString(" · ")}. Folder yang tidak terbaca akan ikut dihapus.",
+                                    fontSize = 11.5.sp,
+                                    color = Color(0xFF92400E),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFFFFBEB))
+                                        .padding(8.dp)
+                                )
+                            }
+                            if (directSaveMode == "rescan" && diff.removedCount > 0) {
+                                Text(
+                                    if (directShowRemoved) "Sembunyikan ${diff.removedCount} folder yang dihapus" else "Lihat ${diff.removedCount} folder yang akan dihapus",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFB91C1C),
+                                    modifier = Modifier.clickable { directShowRemoved = !directShowRemoved }
+                                )
+                                if (directShowRemoved) {
+                                    diff.removedFolders.take(40).forEach { rf ->
+                                        Text(
+                                            "- ${rf.name}",
+                                            fontSize = 11.5.sp,
+                                            color = Color(0xFF991B1B),
+                                            textDecoration = TextDecoration.LineThrough,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (diff.removedCount > 40) {
+                                        Text("... dan ${diff.removedCount - 40} lainnya", fontSize = 11.sp, color = Slate500)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = directNewName,
+                            onValueChange = { directNewName = it },
+                            label = { Text("Nama Hardisk Baru") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = softFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    Button(
+                        enabled = chosenFolders.isNotEmpty(),
+                        onClick = {
+                            onSaveDirectScan(
+                                targetId,
+                                chosenFolders,
+                                directNewName.ifBlank { dRes.rootName },
+                                if (targetId == "NEW") "append" else directSaveMode
+                            )
+                            directResult = null
+                            directSelectedIds = emptySet()
+                            directFilterQuery = ""
+                            directShowRemoved = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Text(
+                            if (activeTargetDisk != null && directSaveMode == "rescan")
+                                "Sinkronkan Ulang (${chosenFolders.size} folder)"
+                            else
+                                "Simpan ke Katalog (${chosenFolders.size})",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = directFilterQuery,
+                        onValueChange = { directFilterQuery = it },
+                        placeholder = { Text("Filter hasil scan...", fontSize = 12.5.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = softFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    val filteredDirect = remember(dRes.folders, directFilterQuery) {
+                        val fq = directFilterQuery.trim().lowercase(Locale.ROOT)
+                        if (fq.isBlank()) dRes.folders
+                        else dRes.folders.filter { it.name.lowercase(Locale.ROOT).contains(fq) || it.parentPath.lowercase(Locale.ROOT).contains(fq) }
+                    }
+                    filteredDirect.take(120).forEach { f ->
+                        val checked = f.id in directSelectedIds
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    directSelectedIds = if (checked) directSelectedIds - f.id else directSelectedIds + f.id
+                                }
+                                .padding(vertical = 2.dp)
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = {
+                                    directSelectedIds = if (it) directSelectedIds + f.id else directSelectedIds - f.id
+                                },
+                                colors = CheckboxDefaults.colors(checkedColor = Emerald600)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                if (f.parentPath.isNotBlank()) {
+                                    Text("${f.parentPath} /", fontSize = 10.sp, color = Slate400, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Text(f.name, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = if (checked) Slate900 else Slate400, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    if (filteredDirect.size > 120) {
+                        Text(
+                            "Menampilkan 120 dari ${filteredDirect.size} folder (semua tetap ikut disimpan).",
+                            fontSize = 11.sp,
+                            color = Slate500
+                        )
+                    }
+                }
+            }
+        }
+
+        if (scanMode == "ai") {
         if (!hasKey) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -741,6 +1372,7 @@ internal fun ScanTab(
                     if (idx < result.folders.lastIndex) HorizontalDivider(color = BorderColor.copy(alpha = 0.6f))
                 }
             }
+        }
         }
     }
 }

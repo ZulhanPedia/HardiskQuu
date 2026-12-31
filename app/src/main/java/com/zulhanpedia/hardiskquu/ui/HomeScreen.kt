@@ -107,6 +107,154 @@ private enum class FolderViewMode(val key: String, val label: String) {
     GRID("grid", "Ikon")
 }
 
+private enum class SmartMatchKind(val rank: Int) {
+    EXACT(0),
+    PHONETIC(1),
+    FUZZY(2)
+}
+
+private data class SmartMatchResult(
+    val kind: SmartMatchKind,
+    val score: Int
+)
+
+private object SmartSearch {
+    private const val SEPARATORS = "_/\\-.,()[]{}:;+"
+
+    fun normalize(raw: String): String {
+        val sb = StringBuilder(raw.length)
+        var lastWasSpace = true
+        for (ch in raw.lowercase(Locale.ROOT)) {
+            val isSep = ch.isWhitespace() || SEPARATORS.indexOf(ch) >= 0
+            if (isSep) {
+                if (!lastWasSpace) {
+                    sb.append(' ')
+                    lastWasSpace = true
+                }
+            } else {
+                sb.append(ch)
+                lastWasSpace = false
+            }
+        }
+        return sb.toString().trim()
+    }
+
+    private fun collapseRepeats(value: String): String {
+        if (value.length <= 1) return value
+        val sb = StringBuilder(value.length)
+        var prev = '\u0000'
+        for (ch in value) {
+            if (ch != prev) {
+                sb.append(ch)
+                prev = ch
+            }
+        }
+        return sb.toString()
+    }
+
+    fun phoneticKey(token: String): String {
+        val s = normalize(token).replace(" ", "")
+        if (s.isEmpty()) return ""
+        val mapped = s.replace("oe", "u")
+            .replace("dj", "j")
+            .replace("tj", "c")
+            .replace("sh", "s")
+            .replace("sy", "s")
+            .replace("kh", "k")
+            .replace("ch", "k")
+            .replace("ph", "f")
+            .replace("v", "f")
+            .replace("q", "k")
+            .replace("z", "s")
+            .replace("y", "i")
+        return collapseRepeats(mapped)
+    }
+
+    fun levenshteinWithin(a: String, b: String, maxDist: Int): Int {
+        val n = a.length
+        val m = b.length
+        if (kotlin.math.abs(n - m) > maxDist) return maxDist + 1
+        if (n == 0) return m
+        if (m == 0) return n
+        var prev = IntArray(m + 1) { it }
+        var curr = IntArray(m + 1)
+        for (i in 1..n) {
+            curr[0] = i
+            var rowMin = curr[0]
+            val ca = a[i - 1]
+            for (j in 1..m) {
+                val cost = if (ca == b[j - 1]) 0 else 1
+                val v = minOf(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+                curr[j] = v
+                if (v < rowMin) rowMin = v
+            }
+            if (rowMin > maxDist) return maxDist + 1
+            val tmp = prev
+            prev = curr
+            curr = tmp
+        }
+        return prev[m]
+    }
+
+    private fun matchToken(
+        token: String,
+        joined: String,
+        words: List<String>,
+        phonWords: List<String>
+    ): SmartMatchKind? {
+        if (joined.contains(token)) return SmartMatchKind.EXACT
+        val qPhon = phoneticKey(token)
+        if (qPhon.length >= 2 && phonWords.any { it.contains(qPhon) }) {
+            return SmartMatchKind.PHONETIC
+        }
+        if (token.length >= 4) {
+            val maxDist = if (qPhon.length >= 7) 2 else 1
+            for (i in words.indices) {
+                val w = words[i]
+                val wp = phonWords[i]
+                if (levenshteinWithin(qPhon, wp, maxDist) <= maxDist) return SmartMatchKind.FUZZY
+                if (levenshteinWithin(token, w, maxDist) <= maxDist) return SmartMatchKind.FUZZY
+                if (wp.length > qPhon.length && levenshteinWithin(qPhon, wp.substring(0, qPhon.length), 1) <= 1) {
+                    return SmartMatchKind.FUZZY
+                }
+                if (w.length > token.length && levenshteinWithin(token, w.substring(0, token.length), 1) <= 1) {
+                    return SmartMatchKind.FUZZY
+                }
+            }
+        }
+        return null
+    }
+
+    fun match(query: String, vararg fields: String): SmartMatchResult? {
+        val normQ = normalize(query)
+        if (normQ.isEmpty()) return null
+        val tokens = normQ.split(" ").filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return null
+        val joined = fields.map { normalize(it) }.filter { it.isNotEmpty() }.joinToString(" ")
+        if (joined.isEmpty()) return null
+        if (joined.contains(normQ)) return SmartMatchResult(SmartMatchKind.EXACT, 100)
+        val words = joined.split(" ").filter { it.isNotEmpty() }
+        val phonWords = words.map { phoneticKey(it) }
+        var worst = SmartMatchKind.EXACT
+        var score = 0
+        for (tok in tokens) {
+            val kind = matchToken(tok, joined, words, phonWords) ?: return null
+            when (kind) {
+                SmartMatchKind.EXACT -> score += 30
+                SmartMatchKind.PHONETIC -> {
+                    score += 20
+                    if (worst == SmartMatchKind.EXACT) worst = SmartMatchKind.PHONETIC
+                }
+                SmartMatchKind.FUZZY -> {
+                    score += 10
+                    worst = SmartMatchKind.FUZZY
+                }
+            }
+        }
+        return SmartMatchResult(worst, score)
+    }
+}
+
 internal fun sharePlainText(context: Context, title: String, body: String) {
     runCatching {
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -144,7 +292,11 @@ fun HomeScreen(
     var currentFolderId by remember { mutableStateOf("") }
     var highlightedFolderId by remember { mutableStateOf("") }
     var foundBanner by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var scanStatusNotice by remember { mutableStateOf("") }
+    var scanLockedDiskId by remember { mutableStateOf("") }
+    var scanInitialMode by remember { mutableStateOf("append") }
     var searchQuery by remember { mutableStateOf("") }
+    var recentSearches by remember { mutableStateOf(repository.loadRecentSearches()) }
     var showAddDisk by remember { mutableStateOf(false) }
     var editingDisk by remember { mutableStateOf<HardDisk?>(null) }
     var editingFolder by remember { mutableStateOf<Pair<String, FolderEntry>?>(null) }
@@ -709,6 +861,10 @@ fun HomeScreen(
                                         .fillMaxHeight()
                                         .clickable {
                                             focusManager.clearFocus()
+                                            if (tab == AppTab.SCAN) {
+                                                scanLockedDiskId = ""
+                                                scanInitialMode = "append"
+                                            }
                                             currentTab = tab
                                         }
                                 ) {
@@ -796,6 +952,24 @@ fun HomeScreen(
                     foundBanner = foundBanner,
                     onDismissFoundBanner = { foundBanner = null },
                     searchQuery = searchQuery,
+                    recentSearches = recentSearches,
+                    onCommitRecentSearch = { raw ->
+                        val clean = raw.trim()
+                        if (clean.length >= 2) {
+                            val next = (listOf(clean) + recentSearches.filterNot { it.equals(clean, ignoreCase = true) }).take(5)
+                            recentSearches = next
+                            repository.saveRecentSearches(next)
+                        }
+                    },
+                    onRemoveRecentSearch = { raw ->
+                        val next = recentSearches.filterNot { it.equals(raw, ignoreCase = true) }
+                        recentSearches = next
+                        repository.saveRecentSearches(next)
+                    },
+                    onClearRecentSearches = {
+                        recentSearches = emptyList()
+                        repository.saveRecentSearches(emptyList())
+                    },
                     lastSyncedAt = lastSyncedAt,
                     isPullingSheets = isPullingSheets,
                     folderViewMode = folderViewMode,
@@ -825,6 +999,13 @@ fun HomeScreen(
                                 null
                             }
                         }
+                    },
+                    scanStatusNotice = scanStatusNotice,
+                    onDismissScanStatusNotice = { scanStatusNotice = "" },
+                    onRescanDisk = { d ->
+                        scanLockedDiskId = d.id
+                        scanInitialMode = "rescan"
+                        currentTab = AppTab.SCAN
                     },
                     onAddDisk = { editingDisk = null; showAddDisk = true },
                     onEditDisk = { d -> editingDisk = d; showAddDisk = true },
@@ -871,10 +1052,87 @@ fun HomeScreen(
                 AppTab.SCAN -> ScanTab(
                     disks = disks,
                     settings = settings,
-                    defaultTargetId = if (activeSheetId != "ALL") activeSheetId else (disks.firstOrNull()?.id ?: "NEW"),
-                    defaultParentFolderId = currentFolderId,
+                    defaultTargetId = if (scanLockedDiskId.isNotBlank()) scanLockedDiskId else "NEW",
+                    defaultParentFolderId = if (scanLockedDiskId.isNotBlank()) "" else currentFolderId,
+                    initialSaveMode = scanInitialMode,
+                    lockedDiskId = scanLockedDiskId,
+                    onClearScanPreset = {
+                        scanLockedDiskId = ""
+                        scanInitialMode = "append"
+                    },
                     onOpenSettings = { currentTab = AppTab.SPREADSHEET },
                     onNotify = { m, e -> notify(m, e) },
+                    onSaveDirectScan = { targetId, scannedFolders, customName, saveMode ->
+                        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        scanLockedDiskId = ""
+                        scanInitialMode = "append"
+                        currentTab = AppTab.CATALOG
+                        if (targetId == "NEW" || disks.none { it.id == targetId }) {
+                            val newId = "hdd-${UUID.randomUUID()}"
+                            val newName = customName.trim().ifBlank { "Hardisk-${disks.size + 1}" }
+                            val entries = DirectFolderScanner.toNewEntries(scannedFolders, today)
+                            val created = HardDisk(
+                                id = newId,
+                                name = newName,
+                                sheetName = newName.replace(Regex("[^A-Za-z0-9_]"), "_").take(28),
+                                notes = "Dibuat otomatis dari Scan Folder USB di HP.",
+                                folders = entries,
+                                updatedAt = today
+                            )
+                            persist(disks + created)
+                            activeSheetId = newId
+                            currentFolderId = ""
+                            highlightedFolderId = ""
+                            scanStatusNotice = "Sheet baru '$newName' dibuat dengan ${entries.size} folder."
+                        } else if (saveMode == "rescan") {
+                            var added = 0
+                            var kept = 0
+                            var removed = 0
+                            var targetName = ""
+                            val updatedDisks = disks.map { d ->
+                                if (d.id != targetId) d
+                                else {
+                                    targetName = d.name
+                                    val (merged, counts) = DirectFolderScanner.mergeRescan(d.folders, scannedFolders, today)
+                                    added = counts.first
+                                    kept = counts.second
+                                    removed = counts.third
+                                    // Preserve disk title, sheetName, brand, capacity, location, notes, drivePhotoUri, screenshotUri
+                                    d.copy(folders = merged, updatedAt = today)
+                                }
+                            }
+                            persist(updatedDisks)
+                            activeSheetId = targetId
+                            currentFolderId = ""
+                            highlightedFolderId = ""
+                            scanStatusNotice = "Sinkron ulang '$targetName': +$added baru · $kept tetap · -$removed dihapus."
+                        } else {
+                            var added = 0
+                            var skipped = 0
+                            var targetName = ""
+                            val updatedDisks = disks.map { d ->
+                                if (d.id != targetId) d
+                                else {
+                                    targetName = d.name
+                                    val (merged, counts) = DirectFolderScanner.mergeAppend(d.folders, scannedFolders, today)
+                                    added = counts.first
+                                    skipped = counts.second
+                                    d.copy(folders = merged, updatedAt = today)
+                                }
+                            }
+                            persist(updatedDisks)
+                            activeSheetId = targetId
+                            currentFolderId = ""
+                            highlightedFolderId = ""
+                            scanStatusNotice = if (added == 0 && skipped > 0) {
+                                "Semua $skipped folder sudah ada di '$targetName'."
+                            } else if (skipped > 0) {
+                                "+$added folder baru ditambahkan ke '$targetName' ($skipped duplikat dilewati)."
+                            } else {
+                                "+$added folder baru ditambahkan ke '$targetName'."
+                            }
+                        }
+                    },
                     onCreateDisk = { rawName ->
                         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                         val newId = "hdd-${UUID.randomUUID()}"
@@ -1370,6 +1628,10 @@ private fun CatalogTab(
     foundBanner: Triple<String, String, String>? = null,
     onDismissFoundBanner: () -> Unit = {},
     searchQuery: String,
+    recentSearches: List<String> = emptyList(),
+    onCommitRecentSearch: (String) -> Unit = {},
+    onRemoveRecentSearch: (String) -> Unit = {},
+    onClearRecentSearches: () -> Unit = {},
     lastSyncedAt: String,
     isPullingSheets: Boolean = false,
     folderViewMode: String = "tree",
@@ -1377,6 +1639,9 @@ private fun CatalogTab(
     onSearchChange: (String) -> Unit,
     onSelectSheet: (String) -> Unit,
     onOpenFolder: (String, String, String) -> Unit,
+    scanStatusNotice: String = "",
+    onDismissScanStatusNotice: () -> Unit = {},
+    onRescanDisk: (HardDisk) -> Unit = {},
     onAddDisk: () -> Unit,
     onEditDisk: (HardDisk) -> Unit,
     onRequestDeleteDisk: (HardDisk) -> Unit,
@@ -1405,7 +1670,7 @@ private fun CatalogTab(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchChange,
-                    placeholder = { Text("Cari folder, subfolder, atau hardisk...", fontSize = 13.5.sp, color = Slate400, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text("Cari folder (tahan typo / multi-kata)...", fontSize = 13.5.sp, color = Slate400, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(AppIcons.Search, contentDescription = null, tint = Slate400, modifier = Modifier.size(19.dp)) },
                     trailingIcon = {
                         if (searchQuery.isNotBlank()) {
@@ -1419,7 +1684,10 @@ private fun CatalogTab(
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        if (searchQuery.trim().length >= 2) onCommitRecentSearch(searchQuery)
+                        focusManager.clearFocus()
+                    }),
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = Color.White,
@@ -1505,33 +1773,72 @@ private fun CatalogTab(
                     }
                 }
             }
+            if (searchQuery.isBlank() && recentSearches.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                ) {
+                    Text("Terakhir:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Slate400)
+                    recentSearches.forEach { term ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White)
+                                .border(1.dp, BorderColor, RoundedCornerShape(16.dp))
+                                .clickable { onSearchChange(term) }
+                                .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
+                        ) {
+                            Text(term, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = Slate700)
+                            Icon(
+                                AppIcons.Close,
+                                contentDescription = "Hapus",
+                                tint = Slate400,
+                                modifier = Modifier
+                                    .size(13.dp)
+                                    .clickable { onRemoveRecentSearch(term) }
+                            )
+                        }
+                    }
+                    Text(
+                        "Hapus semua",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Slate400,
+                        modifier = Modifier
+                            .clickable { onClearRecentSearches() }
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                    )
+                }
+            }
         }
 
         if (searchQuery.isNotBlank()) {
-            val q = searchQuery.trim().lowercase()
             val diskMatches = if (searchScope == SearchScope.ALL || searchScope == SearchScope.DISK) {
-                disks.filter {
-                    it.name.lowercase().contains(q) ||
-                        it.brand.lowercase().contains(q) ||
-                        it.capacity.lowercase().contains(q) ||
-                        it.physicalLocation.lowercase().contains(q) ||
-                        it.notes.lowercase().contains(q)
-                }
+                disks.mapNotNull { d ->
+                    val m = SmartSearch.match(searchQuery, d.name, d.sheetName, d.brand, d.capacity, d.physicalLocation, d.notes)
+                    if (m != null) d to m else null
+                }.sortedWith(compareBy({ it.second.kind.rank }, { -it.second.score }, { it.first.name.lowercase(Locale.ROOT) }))
             } else emptyList()
 
             val folderMatches = if (searchScope == SearchScope.ALL || searchScope == SearchScope.FOLDER) {
                 disks.flatMap { d ->
-                    val diskMatch = searchScope == SearchScope.ALL && (
-                        d.name.lowercase().contains(q) || d.brand.lowercase().contains(q)
-                    )
-                    d.folders.filter { f ->
-                        diskMatch ||
-                            f.name.lowercase().contains(q) ||
-                            f.rawName.lowercase().contains(q) ||
-                            f.category.lowercase().contains(q) ||
-                            f.itemNote.lowercase().contains(q)
-                    }.map { f -> d to f }
-                }
+                    val diskMatch = if (searchScope == SearchScope.ALL) {
+                        SmartSearch.match(searchQuery, d.name, d.sheetName, d.brand)
+                    } else null
+                    d.folders.filter { it.addedVia != "auto_parent" }.mapNotNull { f ->
+                        val pPath = buildFolderPath(d.folders, f.parentId)
+                        val fm = SmartSearch.match(searchQuery, f.name, f.rawName, pPath, f.category, f.itemNote, d.name)
+                        when {
+                            fm != null -> Triple(d, f, fm)
+                            diskMatch != null -> Triple(d, f, SmartMatchResult(diskMatch.kind, diskMatch.score - 20))
+                            else -> null
+                        }
+                    }
+                }.sortedWith(compareBy({ it.third.kind.rank }, { -it.third.score }, { it.second.name.lowercase(Locale.ROOT) }))
             } else emptyList()
 
             val totalMatches = diskMatches.size + folderMatches.size
@@ -1594,12 +1901,13 @@ private fun CatalogTab(
                                     modifier = Modifier.fillMaxWidth().background(RowAlt).padding(horizontal = 14.dp, vertical = 6.dp)
                                 )
                             }
-                            items(diskMatches, key = { "disk-${it.id}" }) { disk ->
+                            items(diskMatches, key = { "disk-${it.first.id}" }) { (disk, match) ->
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
+                                            onCommitRecentSearch(searchQuery)
                                             onSelectSheet(disk.id)
                                             onSearchChange("")
                                         }
@@ -1608,7 +1916,18 @@ private fun CatalogTab(
                                     Icon(AppIcons.Storage, contentDescription = null, tint = Slate900, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(disk.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(disk.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Slate900, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                            if (match.kind != SmartMatchKind.EXACT) {
+                                                Text(
+                                                    "Mirip",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color(0xFF92400E),
+                                                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFFEF3C7)).padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
                                         val meta = listOf(disk.brand, disk.capacity, "${disk.folders.size} folder").filter { it.isNotBlank() }.joinToString(" · ")
                                         Text(meta, fontSize = 11.sp, color = Slate500, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
@@ -1628,7 +1947,7 @@ private fun CatalogTab(
                                     modifier = Modifier.fillMaxWidth().background(RowAlt).padding(horizontal = 14.dp, vertical = 6.dp)
                                 )
                             }
-                            items(folderMatches, key = { (d, f) -> "f-${d.id}-${f.id}" }) { (disk, folder) ->
+                            items(folderMatches, key = { (d, f, _) -> "f-${d.id}-${f.id}" }) { (disk, folder, match) ->
                                 val parentPath = buildFolderPath(disk.folders, folder.parentId)
                                 val childCount = disk.folders.count { it.parentId == folder.id }
                                 Row(
@@ -1637,6 +1956,7 @@ private fun CatalogTab(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
+                                            onCommitRecentSearch(searchQuery)
                                             onOpenFolder(disk.id, folder.parentId, folder.id)
                                             onSearchChange("")
                                         }
@@ -1646,7 +1966,18 @@ private fun CatalogTab(
                                         Icon(AppIcons.Folder, contentDescription = null, tint = Emerald600, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(10.dp))
                                         Column {
-                                            Text(folder.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Slate900, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(folder.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Slate900, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                                if (match.kind != SmartMatchKind.EXACT) {
+                                                    Text(
+                                                        "Mirip",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = Color(0xFF92400E),
+                                                        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFFEF3C7)).padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
                                             val loc = if (parentPath.isNotBlank()) "${disk.name} / $parentPath" else disk.name
                                             val extra = if (childCount > 0) " · $childCount subfolder" else ""
                                             Text("$loc$extra", fontSize = 11.sp, color = Slate500, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1664,6 +1995,44 @@ private fun CatalogTab(
                 }
             }
         } else {
+            if (scanStatusNotice.isNotBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MintSoft)
+                        .border(1.dp, MintBorder, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Icon(
+                        AppIcons.Check,
+                        contentDescription = null,
+                        tint = Emerald700,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        scanStatusNotice,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Slate900,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = onDismissScanStatusNotice,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            AppIcons.Close,
+                            contentDescription = "Tutup",
+                            tint = Slate500,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
             val activeFound = foundBanner
             if (activeFound != null && activeFound.first == activeSheetId) {
                 Row(
@@ -1741,6 +2110,7 @@ private fun CatalogTab(
                     onEditDisk = { onEditDisk(activeDisk) },
                     onDeleteDisk = { onRequestDeleteDisk(activeDisk) },
                     onShareDisk = { onShareDisk(activeDisk) },
+                    onRescanDisk = { onRescanDisk(activeDisk) },
                     onBackToSummary = { onSelectSheet("ALL") },
                     onPhotoClick = onPhotoClick,
                     onScreenshotClick = onScreenshotClick
@@ -2169,6 +2539,7 @@ private fun ActiveDiskSheetBody(
     onEditDisk: () -> Unit,
     onDeleteDisk: () -> Unit,
     onShareDisk: () -> Unit,
+    onRescanDisk: () -> Unit = {},
     onBackToSummary: () -> Unit,
     onPhotoClick: () -> Unit,
     onScreenshotClick: () -> Unit
@@ -2429,6 +2800,27 @@ private fun ActiveDiskSheetBody(
                                 Icon(AppIcons.DeleteOutline, contentDescription = "Hapus", tint = Slate500, modifier = Modifier.size(18.dp))
                             }
                         }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFFFFBEB))
+                            .border(1.dp, Color(0xFFFCD34D), RoundedCornerShape(12.dp))
+                            .clickable { onRescanDisk() }
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                    ) {
+                        Icon(AppIcons.DocumentScanner, contentDescription = null, tint = Color(0xFFB45309), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            "Scan Ulang Hardisk Ini (USB OTG)",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF92400E)
+                        )
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {

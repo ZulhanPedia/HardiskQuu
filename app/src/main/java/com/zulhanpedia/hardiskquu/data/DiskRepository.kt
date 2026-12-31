@@ -84,6 +84,20 @@ class DiskRepository(private val context: Context) {
         prefs.edit().putString("folderViewMode", mode).apply()
     }
 
+    fun loadRecentSearches(): List<String> {
+        val raw = prefs.getString("recentSearches", "[]") ?: "[]"
+        return runCatching {
+            val arr = JSONArray(raw)
+            List(arr.length()) { i -> arr.optString(i).trim() }.filter { it.isNotBlank() }.take(5)
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveRecentSearches(list: List<String>) {
+        val arr = JSONArray()
+        list.map { it.trim() }.filter { it.length >= 2 }.distinctBy { it.lowercase() }.take(5).forEach { arr.put(it) }
+        prefs.edit().putString("recentSearches", arr.toString()).apply()
+    }
+
     fun loadPendingDeletedSheets(): List<String> {
         val raw = prefs.getString("pendingDeletedSheets", "[]") ?: "[]"
         return runCatching {

@@ -14,7 +14,7 @@ Repository: `https://github.com/ZulhanPedia/HardiskQuu`
 1. Letakkan `HardiskQuu-Android-Kotlin.zip` di folder `Downloads`.
 2. Jalankan perintah di Termux:
 ```bash
-cd ~/HardiskQuu && git pull --rebase origin main && unzip -o ~/storage/downloads/HardiskQuu-Android-Kotlin.zip -d ~/ && git add . && git commit -m "Feat: info banner folder ditemukan pada hardisk saat klik hasil cari" && git push origin main
+cd ~/HardiskQuu && git pull --rebase origin main && unzip -o ~/storage/downloads/HardiskQuu-Android-Kotlin.zip -d ~/ && git add . && git commit -m "Feat: scan & scan ulang hardisk eksternal USB OTG langsung di APK" && git push origin main
 ```
 3. Tambahkan secret `GEMINI_API_KEY` di **GitHub Repo > Settings > Secrets and variables > Actions**.
 4. Buka tab **Actions > Build HardiskQuu APK**, lalu unduh artifact `HardiskQuu-debug-apk`.
